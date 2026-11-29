@@ -1,7 +1,8 @@
 """Einstiegspunkt:  python -m ferrari [--config PFAD] [-v]
 
-Meilenstein 0: Geräte verbinden, Ereignisse protokollieren, Lautstärken über die
-Drehgeber steuern und speichern. Die Modi kommen mit den nächsten Meilensteinen.
+Geräte verbinden, Lautstärken über die Drehgeber steuern und speichern, Fahrsimulation
+(Standby/Fahrt, Meilenstein 1). Ton, Ventilatoren und Anzeige kommen mit den nächsten
+Meilensteinen.
 """
 from __future__ import annotations
 
@@ -18,12 +19,15 @@ from .audio import Mixer
 from .devices.pico import Pico
 from .devices.relay import Relay
 from .devices.wheel import Wheel
+from .drive import DRIVING, Drive
 from .persist import DEFAULTS, Store
 from .sdnotify import notify
 
 log = logging.getLogger("ferrari")
 
 TICK_S = 1 / 50
+MAX_DT = 0.1        # nach einem Hänger springt das Auto nicht
+STATUS_S = 1.0      # Statuszeile im Debug-Log
 
 
 def main(argv=None) -> int:
@@ -49,6 +53,7 @@ def main(argv=None) -> int:
     for ch in ("music", "effects"):
         mixer.set_volume(ch, store.get("volume", ch))
 
+    drive = Drive(cfg, store)
     events: queue.Queue = queue.Queue()
     wheel = Wheel(cfg.wheel, events)
     pico = Pico(cfg.pico, events)
@@ -71,6 +76,8 @@ def main(argv=None) -> int:
 
     notify("READY=1")
     log.info("läuft (Konfiguration %s)", cfg.source)
+    last = time.monotonic()
+    next_status = last
     try:
         while running:
             deadline = time.monotonic() + TICK_S
@@ -79,6 +86,7 @@ def main(argv=None) -> int:
                     e = events.get(timeout=max(0.0, deadline - time.monotonic()))
                 except queue.Empty:
                     break
+                drive.handle(e)
                 if isinstance(e, ev.EncoderTurned) and e.name in volume_of:
                     # Rohschritte zu Raststufen, Rest für die nächste Bewegung merken
                     n = encoder_rest.get(e.name, 0) + e.steps
@@ -91,12 +99,21 @@ def main(argv=None) -> int:
                         store.set("volume", ch, vol)
                         mixer.set_volume(ch, vol)
                         log.info("Lautstärke %s: %.0f %%", ch, vol * 100)
-                elif isinstance(e, ev.SwitchChanged) and e.name == "ignition":
-                    log.info("Zündschloss betätigt")
-                elif isinstance(e, ev.AnalogChanged):
+                elif isinstance(e, (ev.AnalogChanged, ev.WheelButton)):
                     log.debug("%s", e)  # bei offenen Eingängen sehr viele
                 else:
                     log.info("%s", e)
+            now = time.monotonic()
+            drive.tick(min(now - last, MAX_DT), wheel.state)  # protokolliert selbst
+            last = now
+            if log.isEnabledFor(logging.DEBUG) and now >= next_status:
+                next_status = now + STATUS_S
+                st = drive.car_state
+                if drive.mode == DRIVING and st:
+                    log.debug("%3.0f km/h  Gang %s  %4.0f U/min%s%s  Leerlauf %2.0f s",
+                              st.speed_kmh, st.gear_label, st.rpm,
+                              "  HOCHSCHALTEN" if st.limiter else "",
+                              "  RUNTERSCHALTEN" if st.stall_warning else "", drive.idle_s)
             store.tick()
             notify("WATCHDOG=1")
     finally:

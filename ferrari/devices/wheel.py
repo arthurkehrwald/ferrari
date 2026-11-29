@@ -34,6 +34,24 @@ class WheelState:
     buttons: frozenset[int] = frozenset()
 
 
+# D-Pad-Richtung -> Werte, bei denen sie gedrückt ist (mit beiden Diagonalen)
+DPAD_VALUES = {
+    "dpad_up": {7, 0, 1},
+    "dpad_right": {1, 2, 3},
+    "dpad_down": {3, 4, 5},
+    "dpad_left": {5, 6, 7},
+}
+
+
+def is_pressed(st: WheelState, control: int | str | None) -> bool:
+    """Bedienelement aus der Konfiguration: Knopf-Index oder D-Pad-Richtung."""
+    if control is None:
+        return False
+    if isinstance(control, str):
+        return st.dpad in DPAD_VALUES[control]
+    return control in st.buttons
+
+
 def parse_report(rep: bytes, deadzone: float = 0.0) -> WheelState | None:
     if len(rep) < 49 or rep[0] != 1:
         return None

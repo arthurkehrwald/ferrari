@@ -1,0 +1,162 @@
+"""Modi Standby und Fahrt: Zündschloss, Schaltwippen, Leerlauf-Timeout, Abwürgen.
+
+Drive verarbeitet Ereignisse der Geräte (handle) und den Lenkradzustand (tick) und meldet
+seinerseits Ereignisse. In Meilenstein 1 werden sie nur protokolliert; Ton (M3) und
+Fernseher (M5) hängen sich später daran, ohne dass sich hier etwas ändert.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from . import devices as dev
+from .config import Config
+from .devices.wheel import WheelState, is_pressed
+from .persist import Store
+from .sim import Car, CarState
+
+log = logging.getLogger("ferrari.drive")
+
+STANDBY = "standby"
+DRIVING = "driving"
+
+# Hinweis "Motor mit dem Schlüssel starten" höchstens so oft
+PEDAL_HINT_S = 3.0
+
+
+@dataclass(frozen=True)
+class EngineStarted:
+    pass
+
+
+@dataclass(frozen=True)
+class EngineStopped:
+    reason: str  # "ignition", "idle", "stall"
+
+
+@dataclass(frozen=True)
+class Stalled:
+    count: int
+
+    @property
+    def milestone(self) -> bool:
+        """Runde Zahl: Konfetti und Partytröte."""
+        return self.count % 10 == 0
+
+
+@dataclass(frozen=True)
+class Shifted:
+    gear: int
+
+
+@dataclass(frozen=True)
+class ShiftRefused:
+    gear: int  # der Gang, der verweigert wurde
+
+
+@dataclass(frozen=True)
+class PedalsInStandby:
+    pass
+
+
+class Drive:
+    def __init__(self, cfg: Config, store: Store):
+        self.wheel_cfg = cfg.wheel
+        self.car = Car(cfg.drive)
+        self.idle_timeout_s = cfg.drive.idle_timeout_s
+        self.store = store
+        self.mode = STANDBY
+        self.idle_s = 0.0               # Zeit ohne Pedal im Fahrtmodus
+        self._out: list = []
+        self._dpad_held: set[str] = set()
+        self._pedals_were_pressed = False
+        self._hint_cooldown = 0.0
+
+    # --- Eingaben -----------------------------------------------------------------------
+
+    def handle(self, e) -> None:
+        if isinstance(e, dev.SwitchChanged) and e.name == "ignition":
+            self._ignition()
+        elif isinstance(e, dev.WheelButton) and e.pressed:
+            self._control(e.index)
+
+    def _control(self, control):
+        w = self.wheel_cfg
+        if control == w.ignition_button:
+            self._ignition()
+        elif self.mode == DRIVING and control in (w.shift_up, w.shift_down):
+            up = control == w.shift_up
+            target = self.car.gear + (1 if up else -1)
+            if (self.car.shift_up() if up else self.car.shift_down()):
+                self._emit(Shifted(self.car.gear))
+            elif 0 <= target <= self.car.gears:
+                self._emit(ShiftRefused(target))
+
+    def _ignition(self):
+        if self.mode == STANDBY:
+            self._start()
+        else:
+            self._stop("ignition")
+
+    # --- Moduswechsel -------------------------------------------------------------------
+
+    def _start(self):
+        self.car.reset()
+        self.mode = DRIVING
+        self.idle_s = 0.0
+        self._emit(EngineStarted())
+
+    def _stop(self, reason: str):
+        self.mode = STANDBY
+        self._emit(EngineStopped(reason))
+
+    def _emit(self, e):
+        log.info("%s", e)
+        self._out.append(e)
+
+    # --- Takt ---------------------------------------------------------------------------
+
+    def tick(self, dt: float, ws: WheelState) -> list:
+        """Einmal pro Durchlauf der Hauptschleife. Liefert die Ereignisse seit dem letzten
+        Aufruf, auch die aus handle()."""
+        # D-Pad-Richtungen erzeugen keine WheelButton-Ereignisse: Flanken hier erkennen
+        for c in (self.wheel_cfg.ignition_button, self.wheel_cfg.shift_up,
+                  self.wheel_cfg.shift_down):
+            if isinstance(c, str):
+                if is_pressed(ws, c):
+                    if c not in self._dpad_held:
+                        self._dpad_held.add(c)
+                        self._control(c)
+                else:
+                    self._dpad_held.discard(c)
+
+        pedals = ws.throttle > 0 or ws.brake > 0
+        self._hint_cooldown = max(0.0, self._hint_cooldown - dt)
+        if self.mode == STANDBY:
+            if pedals and not self._pedals_were_pressed and self._hint_cooldown == 0:
+                self._hint_cooldown = PEDAL_HINT_S
+                self._emit(PedalsInStandby())
+        else:
+            st = self.car.step(dt, ws.throttle, ws.brake, ws.steer)
+            if st.stalled:
+                count = self.store.get("stall_count") + 1
+                self.store.set("stall_count", count)
+                self._emit(Stalled(count))
+                self._stop("stall")
+            else:
+                self.idle_s = 0.0 if pedals else self.idle_s + dt
+                if self.idle_s >= self.idle_timeout_s:
+                    self._stop("idle")
+        self._pedals_were_pressed = pedals
+
+        out, self._out = self._out, []
+        return out
+
+    @property
+    def car_state(self) -> CarState | None:
+        """Zustand des Autos im Fahrtmodus, sonst None."""
+        return self.car.state if self.mode == DRIVING else None
+
+    @property
+    def stall_count(self) -> int:
+        return self.store.get("stall_count")

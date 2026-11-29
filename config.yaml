@@ -10,6 +10,42 @@ wheel:
   device: /dev/ferrari-wheel
   # Pedalwerte unterhalb dieser Schwelle (0..1) gelten als "nicht betätigt"
   pedal_deadzone: 0.03
+  # Bedienelemente: Knopf-Index (siehe tools/monitor.py) oder dpad_up/right/down/left
+  shift_up: 5               # rechte Schaltwippe
+  shift_down: 4             # linke Schaltwippe
+  # Ersatz für das Zündschloss, solange es nicht verbaut ist. Danach entfernen.
+  ignition_button: dpad_up
+
+# Fahrphysik (Meilenstein 1, Modell in docs/meilenstein1.md)
+drive:
+  idle_rpm: 900
+  warn_rpm: 2300            # darunter im Gang: "RUNTERSCHALTEN!"
+  stall_rpm: 600            # darunter im Gang: abgewürgt
+  max_rpm: 8500             # Drehzahlbegrenzer
+  launch_rpm: 2500          # Drehzahl bei Vollgas mit schleifender Kupplung
+  clutch_kmh: 15            # bis hier schleift die Kupplung im 1. Gang
+  rev_up_rpm_s: 9000        # Hochdrehen im Leerlauf
+  rev_down_rpm_s: 5000
+  # Je Gang 1..6: km/h pro 1000 U/min. Spitze bei max_rpm: 80/125/170/215/265/320 km/h
+  kmh_per_1000rpm: [9.4, 14.7, 20.0, 25.3, 31.2, 37.6]
+  # [Drehzahl, Faktor], dazwischen linear
+  torque_curve: [[1000, 0.6], [4000, 0.9], [6500, 1.0], [8500, 0.85]]
+  accel_scale: 110          # Antrieb: m/s² = Gas * Drehmoment * accel_scale / kmh_per_1000rpm
+  rolling_resistance: 0.3   # m/s²
+  air_drag: 0.00024         # m/s² pro (m/s)²
+  engine_brake: 1.5         # m/s² bei max_rpm ohne Gas im Gang
+  max_brake: 10.0           # m/s² bei voll getretener Bremse
+  limiter_cut_s: 0.08       # so lange fällt die Leistung am Begrenzer aus
+  limiter_hold_s: 0.5       # so lange bleibt "HOCHSCHALTEN!" mindestens stehen
+  rpm_smoothing_s: 0.1      # glättet Drehzahlsprünge beim Schalten
+  idle_timeout_s: 60        # ohne Pedal so lange, dann Standby
+  # Haftungsverlust: Schwellen, ab denen die Reifen quietschen
+  skid:
+    steer_rate: 3.0         # Vollausschläge pro Sekunde, bezogen auf 100 km/h
+    accel: 8.0              # m/s² Antrieb
+    brake: 8.0              # m/s² Bremse
+    min_kmh: 20             # darunter quietscht beim Bremsen und Lenken nichts
+  nitro_power: 1.0          # Leistungsfaktor bei Nitro (Meilenstein 10)
 
 pico:
   device: /dev/ferrari-pico

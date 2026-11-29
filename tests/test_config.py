@@ -75,3 +75,41 @@ def test_unknown_keep_device(raw):
 def test_heartbeat_too_slow(raw):
     raw["relay"]["heartbeat_s"] = 0.8
     assert any(e.startswith("relay.heartbeat_s") for e in errors(raw))
+
+
+def test_drive_and_wheel_controls():
+    cfg = config.load()
+    assert cfg.wheel.shift_up == 5 and cfg.wheel.shift_down == 4
+    assert cfg.wheel.ignition_button == "dpad_up"
+    assert len(cfg.drive.kmh_per_1000rpm) == 6
+    assert cfg.drive.skid.min_kmh == 20
+
+
+def test_wheel_control_invalid_and_duplicate(raw):
+    r = copy.deepcopy(raw)
+    r["wheel"]["ignition_button"] = "hupe"
+    assert any(e.startswith("wheel.ignition_button") for e in errors(r))
+    r = copy.deepcopy(raw)
+    r["wheel"]["shift_down"] = r["wheel"]["shift_up"]
+    assert any("schon belegt durch shift_up" in e for e in errors(r))
+
+
+def test_wheel_controls_optional(raw):
+    for k in ("shift_up", "shift_down", "ignition_button"):
+        raw["wheel"].pop(k)
+    assert parse(raw).wheel.ignition_button is None
+
+
+def test_gears_must_rise(raw):
+    raw["drive"]["kmh_per_1000rpm"] = [10, 20, 15]
+    assert any(e.startswith("drive.kmh_per_1000rpm") for e in errors(raw))
+
+
+def test_torque_curve_sorted(raw):
+    raw["drive"]["torque_curve"] = [[4000, 1], [1000, 0.5]]
+    assert any(e.startswith("drive.torque_curve") for e in errors(raw))
+
+
+def test_rpm_order(raw):
+    raw["drive"]["stall_rpm"] = 1000
+    assert any(e.startswith("drive.idle_rpm") for e in errors(raw))

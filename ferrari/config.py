@@ -30,10 +30,51 @@ class PersistConfig:
     save_delay_s: float
 
 
+# Ein Bedienelement am Lenkrad: Knopf-Index (int) oder D-Pad-Richtung (str)
+DPAD_DIRECTIONS = ("dpad_up", "dpad_right", "dpad_down", "dpad_left")
+
+
 @dataclass
 class WheelConfig:
     device: str
     pedal_deadzone: float
+    shift_up: int | str | None = None
+    shift_down: int | str | None = None
+    # Ersatz für das Zündschloss, solange es nicht verbaut ist (None = aus)
+    ignition_button: int | str | None = None
+
+
+@dataclass
+class SkidConfig:
+    steer_rate: float   # Lenkgeschwindigkeit (Vollausschlag/s) bei 100 km/h
+    accel: float        # m/s² Antrieb
+    brake: float        # m/s² Bremse
+    min_kmh: float
+
+
+@dataclass
+class DriveConfig:
+    idle_rpm: float
+    warn_rpm: float
+    stall_rpm: float
+    max_rpm: float
+    launch_rpm: float
+    clutch_kmh: float
+    rev_up_rpm_s: float
+    rev_down_rpm_s: float
+    kmh_per_1000rpm: list[float]
+    torque_curve: list[tuple[float, float]]
+    accel_scale: float
+    rolling_resistance: float
+    air_drag: float
+    engine_brake: float
+    max_brake: float
+    limiter_cut_s: float
+    limiter_hold_s: float
+    rpm_smoothing_s: float
+    idle_timeout_s: float
+    skid: SkidConfig
+    nitro_power: float
 
 
 @dataclass
@@ -119,6 +160,7 @@ class Config:
     pico: PicoConfig
     relay: RelayConfig
     audio: AudioConfig
+    drive: DriveConfig
     source: Path | None = field(default=None, compare=False)
 
 
@@ -173,6 +215,18 @@ class _Reader:
             self.err(path, f"GP{n} hat keinen ADC (nur GP26..GP28)")
         return n
 
+    def wheel_control(self, d, key, path):
+        v = self.get(d, key, path, None, default=None)
+        p = f"{path}.{key}"
+        if v is None:
+            return None
+        if isinstance(v, bool) or not (isinstance(v, int) and 0 <= v < 32
+                                       or v in DPAD_DIRECTIONS):
+            self.err(p, f"{v!r} ist kein Lenkradknopf (Index 0..31 oder "
+                        + ", ".join(DPAD_DIRECTIONS) + ")")
+            return None
+        return v
+
     def pin_map(self, d, key, path, adc=False, pairs=False, default=_MISSING):
         m = self.get(d, key, path, dict, default)
         out = {}
@@ -203,7 +257,19 @@ def _parse(raw: dict) -> Config:
     wheel = WheelConfig(
         device=r.get(s, "device", "wheel", str),
         pedal_deadzone=r.num(s, "pedal_deadzone", "wheel", lo=0, hi=0.5),
+        shift_up=r.wheel_control(s, "shift_up", "wheel"),
+        shift_down=r.wheel_control(s, "shift_down", "wheel"),
+        ignition_button=r.wheel_control(s, "ignition_button", "wheel"),
     )
+    seen_ctl: dict = {}
+    for key in ("shift_up", "shift_down", "ignition_button"):
+        v = getattr(wheel, key)
+        if v is not None:
+            if v in seen_ctl:
+                r.err(f"wheel.{key}", f"{v!r} ist schon belegt durch {seen_ctl[v]}")
+            seen_ctl[v] = key
+
+    drive = _parse_drive(r, r.get(raw, "drive", "", dict) or {})
 
     s = r.get(raw, "pico", "", dict) or {}
     leds = r.get(s, "leds", "pico", dict) or {}
@@ -299,7 +365,61 @@ def _parse(raw: dict) -> Config:
 
     if r.errors:
         raise ConfigError(r.errors)
-    return Config(persist=persist, wheel=wheel, pico=pico, relay=relay, audio=audio)
+    return Config(persist=persist, wheel=wheel, pico=pico, relay=relay, audio=audio,
+                  drive=drive)
+
+
+def _parse_drive(r: _Reader, s: dict) -> DriveConfig:
+    P = "drive"
+
+    def n(key, lo=0.0, hi=None):
+        return r.num(s, key, P, lo=lo, hi=hi)
+
+    gears = r.get(s, "kmh_per_1000rpm", P, list) or []
+    if not (1 <= len(gears) <= 8 and all(isinstance(g, (int, float)) and not isinstance(g, bool)
+                                         and g > 0 for g in gears)):
+        r.err(f"{P}.kmh_per_1000rpm", "erwartet 1 bis 8 positive Zahlen")
+        gears = []
+    elif any(b <= a for a, b in zip(gears, gears[1:])):
+        r.err(f"{P}.kmh_per_1000rpm", "muss von Gang zu Gang steigen")
+
+    curve = []
+    for i, pt in enumerate(r.get(s, "torque_curve", P, list) or []):
+        if not (isinstance(pt, list) and len(pt) == 2
+                and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in pt)):
+            r.err(f"{P}.torque_curve[{i}]", "erwartet [Drehzahl, Faktor]")
+            continue
+        curve.append((float(pt[0]), float(pt[1])))
+    if not curve:
+        r.err(f"{P}.torque_curve", "braucht mindestens einen Stützpunkt")
+    elif any(b[0] <= a[0] for a, b in zip(curve, curve[1:])):
+        r.err(f"{P}.torque_curve", "Drehzahlen müssen aufsteigend sein")
+
+    sk = r.get(s, "skid", P, dict) or {}
+    d = DriveConfig(
+        idle_rpm=n("idle_rpm"), warn_rpm=n("warn_rpm"), stall_rpm=n("stall_rpm"),
+        max_rpm=n("max_rpm"), launch_rpm=n("launch_rpm"), clutch_kmh=n("clutch_kmh"),
+        rev_up_rpm_s=n("rev_up_rpm_s", lo=1), rev_down_rpm_s=n("rev_down_rpm_s", lo=1),
+        kmh_per_1000rpm=[float(g) for g in gears], torque_curve=curve,
+        accel_scale=n("accel_scale"), rolling_resistance=n("rolling_resistance"),
+        air_drag=n("air_drag"), engine_brake=n("engine_brake"), max_brake=n("max_brake"),
+        limiter_cut_s=n("limiter_cut_s", hi=1), limiter_hold_s=n("limiter_hold_s", hi=5),
+        rpm_smoothing_s=n("rpm_smoothing_s", hi=1), idle_timeout_s=n("idle_timeout_s", lo=1),
+        skid=SkidConfig(
+            steer_rate=r.num(sk, "steer_rate", f"{P}.skid", lo=0.01),
+            accel=r.num(sk, "accel", f"{P}.skid", lo=0.01),
+            brake=r.num(sk, "brake", f"{P}.skid", lo=0.01),
+            min_kmh=r.num(sk, "min_kmh", f"{P}.skid", lo=0),
+        ),
+        nitro_power=n("nitro_power", lo=1),
+    )
+    if None not in (d.stall_rpm, d.warn_rpm, d.idle_rpm, d.launch_rpm, d.max_rpm):
+        if not d.stall_rpm < d.idle_rpm < d.launch_rpm < d.max_rpm:
+            r.err(f"{P}.idle_rpm", "Reihenfolge muss stall_rpm < idle_rpm < launch_rpm "
+                                   "< max_rpm sein")
+        if not d.stall_rpm < d.warn_rpm < d.max_rpm:
+            r.err(f"{P}.warn_rpm", "muss zwischen stall_rpm und max_rpm liegen")
+    return d
 
 
 def load(path: Path | str = DEFAULT_PATH) -> Config:

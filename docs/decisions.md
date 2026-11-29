@@ -1,13 +1,15 @@
 # Technische Entscheidungen
 
-Was in Meilenstein 0 entschieden wurde, warum, und was daraus für die weiteren Meilensteine
+Was in Meilenstein 0 und 1 entschieden wurde, warum, und was daraus für die weiteren Meilensteine
 folgt. Pins: [pins.md](pins.md), Protokoll: [protocol.md](protocol.md).
 
 ## Aufbau der Software
 
 ```
 ferrari/            Python-Paket, Start mit  python -m ferrari
-  __main__.py       Hauptschleife (50 Hz): Ereignisse verarbeiten, Watchdog melden
+  __main__.py       Hauptschleife (50 Hz): Ereignisse verarbeiten, Drive takten, Watchdog melden
+  sim.py            Fahrzeugmodell (rein rechnerisch), python -m ferrari.sim zum Abstimmen
+  drive.py          Modi Standby/Fahrt, meldet Ereignisse für Ton und Anzeige
   config.py         config.yaml -> Dataclasses, mit Prüfung und Fehlermeldungen mit Pfad
   persist.py        Zähler, Highscore, Lautstärken als JSON, atomar und verzögert geschrieben
   protocol.py       Kodieren und Dekodieren der Zeilen zu Pico und Pro Micro, Relaismasken
@@ -16,7 +18,7 @@ ferrari/            Python-Paket, Start mit  python -m ferrari
   devices/          Lenkrad (hidraw), Pico und Pro Micro (seriell), je ein Thread
 firmware/pico/      MicroPython
 firmware/relay/     Arduino (C++)
-tools/              monitor.py, flash_pico.sh, flash_relay.sh, deploy.sh
+tools/              monitor.py, dash.py, flash_pico.sh, flash_relay.sh, deploy.sh
 tests/              pytest, läuft auf PC und Pi
 ```
 
@@ -260,6 +262,96 @@ Entschieden nach Meilenstein 0. Details: [power.md](power.md), [parts.md](parts.
   - Beim Beenden löschen, weil der MAX7219 sein Bild hält
   - Ein eigener Abschnitt in `config.yaml` (SPI-Bus, Anzahl Module, Drehung, Helligkeit)
 
+## Fahrsimulation (Meilenstein 1)
+
+Plan und Modell im Detail: [meilenstein1.md](meilenstein1.md). Parameter: Abschnitt `drive`
+in `config.yaml`.
+
+### Aufbau
+
+- **`sim.Car` kennt weder Uhr noch Geräte.** Der Aufrufer übergibt `dt`, Pedale und Lenkung.
+  So lässt sich das Modell in Tests deterministisch durchrechnen.
+  - `step()` liefert einen unveränderlichen `CarState`: `speed_kmh`, `rpm` (geglättet),
+    `gear`, `limiter`, `power_cut`, `stall_warning`, `stalled`, `skid` (0..1) und
+    `distance_m`.
+- **`drive.Drive` ist der Ort für die Moduslogik.**
+  - `handle(event)` bekommt alle Geräteereignisse.
+  - `tick(dt, wheel.state)` läuft einmal pro Durchlauf und gibt die Ereignisse seitdem
+    zurück: `EngineStarted`, `EngineStopped(reason)` mit `ignition`, `idle` oder `stall`,
+    `Stalled(count)` mit `.milestone` bei 10·x, `Shifted(gear)`, `ShiftRefused(gear)` und
+    `PedalsInStandby` (höchstens alle 3 s).
+  - `drive.car_state` ist im Standby `None`.
+- **Die Hauptschleife** begrenzt `dt` auf 0,1 s, damit das Auto nach einem Hänger nicht springt.
+- **Lenkradknöpfe in der Konfiguration** sind ein Index (`WheelButton`-Ereignis) oder eine
+  D-Pad-Richtung (`dpad_up`, …). D-Pad-Richtungen erzeugen kein Ereignis. `Drive` erkennt
+  ihre Flanken selbst aus dem Zustand, die Diagonalen zählen mit
+  (`devices.wheel.is_pressed()`).
+- **Belegung am T80:** Wippe links = Knopf 4 (runter), Wippe rechts = Knopf 5 (hoch).
+  - Das Lenkrad schickt 25 bis 100 Reports pro Sekunde, beim Lenken eher 100.
+- **Ersatz-Zündschloss:** `wheel.ignition_button: dpad_up`, solange das echte Zündschloss
+  nicht verbaut ist. Danach entfernen. Am Pi gibt es keine Tastatur, und am Auto soll man ohne
+  Laptop fahren können.
+
+### Verhalten
+
+- **Gänge nur sequenziell:** N ↔ 1 ↔ … ↔ 6, keine eigene Taste für N.
+- **Überdrehen:** Ein Gang, in dem die Drehzahl über `max_rpm` läge, wird verweigert
+  (`ShiftRefused`). Aus hohen Gängen kommt man also erst unter etwa 80 km/h in den 1. Gang
+  und damit nach N. Das ist bewusst so und wird erst geändert, wenn es beim Fahren stört.
+- **Schleifende Kupplung:** Im 1. Gang unter `clutch_kmh` kann man nicht abwürgen.
+  - Fährt man im 2. Gang an, würgt man den Motor ab.
+  - Bremst man im hohen Gang bis zum Stand, kommt erst „RUNTERSCHALTEN!“, dann geht der
+    Motor aus.
+- **Begrenzer:** Er unterbricht die Leistung für `limiter_cut_s`, dadurch stottert der Motor.
+  Im Gang ist die Geschwindigkeit an der Drehzahlgrenze gedeckelt. `limiter` hält
+  „HOCHSCHALTEN!“ mindestens `limiter_hold_s` lang.
+- **Werte nach der Abstimmung am PC:** 0–100 in 3,2 s, 0–200 in 9,9 s, 0–280 in 23 s, Spitze
+  319 km/h (Begrenzer im 6.). Der Luftwiderstand aus dem ersten Entwurf (0,0011) war zehnmal
+  zu hoch, damit kam das Auto nur auf 188 km/h. Am Lenkrad ist das noch nicht abgestimmt.
+- **Haftungsverlust** (`skid`):
+  - Er wächst mit dem Verhältnis zur jeweiligen Schwelle in `drive.skid`. Bei 50 % über der
+    Schwelle ist er voll, danach klingt er über 0,2 s ab.
+  - Auslöser sind Vollgas im 1. Gang, eine Vollbremsung (etwa 0,5) und schnelles Lenken.
+  - Unter `min_kmh` gibt es kein Quietschen beim Bremsen und Lenken.
+
+### Testanzeige
+
+`tools/dash.py` zeigt die Simulation im Terminal per SSH, bis der Fernseher läuft. Es startet
+Lenkrad, Pico und `Drive` im eigenen Prozess. Der Dienst muss dafür gestoppt sein, und die
+Anzeige schreibt den echten Abwürg-Zähler.
+
+### Für die nächsten Meilensteine
+
+- **Meilenstein 2 (Ventilatoren):** Grundlage ist `car_state.speed_kmh`, im Standby aus.
+- **Meilenstein 3 (Ton):**
+  - **Eingaben für den Motorsound:** `rpm` ist schon geglättet. `power_cut` liefert das
+    Stottern am Begrenzer, `skid` das Quietschen.
+  - **Ereignisse:** Anlassen bei `EngineStarted`, Abstellgeräusch bei `EngineStopped` mit
+    `ignition` oder `idle`. Bei `stall` muss es anders klingen, und bei `Stalled.milestone`
+    kommt die Partytröte.
+  - **Vorgemerkt: Schaltverhalten wie bei einem Paddle-Getriebe.** Erst bauen, wenn man es
+    hören kann:
+    - Hochschalten unterbricht die Leistung für 0,1 bis 0,15 s, auch bei Vollgas, mit
+      `power_cut` als Schalt-Timer.
+    - Runterschalten gibt automatisch Zwischengas, also einen kurzen Drehzahlstoß über den
+      Zielwert.
+    - Bisher wechselt der Gang sofort und Gas spielt beim Schalten keine Rolle.
+- **Meilenstein 5 (Fernseher):**
+  - Die Anzeigen entsprechen den Feldern von `CarState`, `drive.stall_count` und
+    `PedalsInStandby` (Hinweis auf den Schlüssel).
+  - `tools/dash.py` ist dafür ein Probelauf.
+  - Mit pygame wird die Hauptschleife zur pygame-Schleife (siehe oben), `Drive` bleibt
+    gleich.
+- **Meilenstein 6 (LEDs):** Bei `stall_warning` blinken die Streifen.
+- **Meilenstein 8 (Truthahn):**
+  - Die Spec verlangt, dass der Fahrtmodus eingefroren wird. Das geht schon, indem man
+    `drive.tick()` während des Spiels nicht aufruft: Auto und Leerlauf-Timer bleiben dann
+    stehen. Geräteereignisse dürfen in der Zeit nicht an `drive.handle()` gehen.
+  - Neu nötig ist die Pedalsperre bis zum Loslassen, und das Zündschloss muss während des
+    Spiels vorgemerkt werden.
+- **Meilenstein 10 (Nitro):** `step(..., nitro=True)` multipliziert den Antrieb mit
+  `nitro_power`. Das Nitro-Meter füllt sich über `distance_m`.
+
 ## Offene Punkte aus Meilenstein 0
 
 - **DAC** fehlt noch (höhere Stiftleiste). Danach: Hörtest, DAC-Pegel auf 100 %, prüfen, dass
@@ -269,3 +361,10 @@ Entschieden nach Meilenstein 0. Details: [power.md](power.md), [parts.md](parts.
 - **Konsole** ist noch nicht verdrahtet: Raststufen der Drehgeber, Entprellzeit und Glättung der
   Potis mit echter Hardware prüfen.
 - **Relaisboard** ist noch nicht angeschlossen: Polarität prüfen (active-low?).
+
+## Offene Punkte aus Meilenstein 1
+
+- **Probefahrt am Lenkrad** mit `tools/dash.py` steht aus. Prüfen: Beschleunigung
+  (`accel_scale`), Ausrollen (`rolling_resistance`, `engine_brake`), Quietschen beim Lenken
+  (`skid.steer_rate`, bisher nur geschätzt), Vorwarnzeit vor dem Abwürgen (`warn_rpm`).
+- **Echtes Zündschloss** einbauen, danach `wheel.ignition_button` aus `config.yaml` entfernen.
