@@ -2,7 +2,8 @@
 
     ssh -t ferrari@ferrari.local 'cd ferrari && .venv/bin/python -m tools.dash'
 
-Startet Lenkrad, Pico und Fahrsimulation im eigenen Prozess, wie der Dienst. Der Dienst muss
+Startet Lenkrad, Pico, Relais, Fahrsimulation und Ventilatoren im eigenen Prozess, wie der
+Dienst. Der Dienst muss
 dafür gestoppt sein (systemctl --user stop ferrari). Bedienung nur am Auto: Zündschloss oder
 Ersatzknopf startet, Wippen schalten. Taste q beendet.
 """
@@ -16,9 +17,12 @@ import time
 from collections import deque
 
 from ferrari import config as config_mod
+from ferrari.__main__ import fans_enabled, update_fans
 from ferrari.devices.pico import Pico
+from ferrari.devices.relay import Relay
 from ferrari.devices.wheel import Wheel
 from ferrari.drive import DRIVING, Drive
+from ferrari.fans import Fans
 from ferrari.persist import DEFAULTS, Store
 from tools.monitor import ListHandler, bar
 
@@ -56,8 +60,10 @@ def run(scr, cfg):
                   dict(DEFAULTS, volume=dict(cfg.audio.default_volume)))
     drive = Drive(cfg, store)
     events: queue.Queue = queue.Queue()
-    wheel, pico = Wheel(cfg.wheel, events), Pico(cfg.pico, events)
-    for t in (wheel, pico):
+    fans = Fans(cfg.fans, len(cfg.relay.fans))
+    wheel, pico, relay = Wheel(cfg.wheel, events), Pico(cfg.pico, events), Relay(cfg.relay, events)
+    threads = (wheel, pico, relay)
+    for t in threads:
         t.start()
 
     last = time.monotonic()
@@ -71,7 +77,9 @@ def run(scr, cfg):
                     break
             now = time.monotonic()
             ws = wheel.state
-            drive.tick(min(now - last, MAX_DT), ws)
+            dt = min(now - last, MAX_DT)
+            drive.tick(dt, ws)
+            update_fans(fans, relay, pico, drive, cfg, dt)
             last = now
             store.tick()
             if scr.getch() in (ord("q"), 27):
@@ -81,7 +89,8 @@ def run(scr, cfg):
             rows: list[str] = []
             st = drive.car_state
             dev = (f"Lenkrad {'ok' if wheel.connected else 'GETRENNT'}   "
-                   f"Pico {'ok' if pico.configured else '-'}")
+                   f"Pico {'ok' if pico.configured else '-'}   "
+                   f"Relais {'ok' if relay.connected else '-'}")
             if drive.mode == DRIVING and st:
                 rows.append(f"FAHRT    {dev}    Abgewürgt: {drive.stall_count}")
                 rows.append("")
@@ -116,6 +125,14 @@ def run(scr, cfg):
                                if cfg.wheel.ignition_button is not None else "") + ".")
                 rows.append(f"  Gas {ws.throttle:4.2f}   Bremse {ws.brake:4.2f}")
             rows.append("")
+            act = "?" if relay.actual_mask is None else f"{relay.actual_mask:04X}"
+            th = cfg.fans.thresholds_kmh
+            rows.append(f"  Ventilatoren {' '.join(f'[{bar(s / 3, 3)}]' for s in fans.stages)}"
+                        f"  Stufe {','.join(map(str, fans.stages))} (Ziel {fans.target})"
+                        f"   {'frei' if fans_enabled(cfg, pico) else 'AUS (Schalter)'}"
+                        f"   Relais {relay.mask:04X}/{act}")
+            rows.append(f"  Schwellen {th[0]:.0f}/{th[1]:.0f}/{th[2]:.0f} km/h,"
+                        f" Hysterese {cfg.fans.hysteresis_kmh:.0f}")
             rows.append("q beenden")
 
             scr.erase()
@@ -128,8 +145,10 @@ def run(scr, cfg):
             scr.refresh()
             time.sleep(0.02)
     finally:
+        for i in range(len(cfg.relay.fans)):
+            relay.set_fan(i, 0)
         store.flush()
-        for t in (wheel, pico):
+        for t in threads:
             t.stop()
 
 

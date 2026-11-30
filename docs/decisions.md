@@ -123,8 +123,8 @@ Dort wird auch der PIO-Treiber gebaut, und dort muss die Firmware die Helligkeit
 - **Generische Firmware:** Sie setzt nur 16-Bit-Masken. Weil die Relaiskette Kurzschlüsse in der
   Hardware ausschließt, muss sie nichts über Ventilatoren wissen. Die Umrechnung von Stufe zu
   Relais steht in `protocol.fan_bits()`.
-- **Mindestdauer pro Stufe** (gegen Relaisklappern) ist noch nicht umgesetzt. Sie gehört in
-  Meilenstein 2 auf die Pi-Seite, zusammen mit einer Hysterese an den Geschwindigkeitsschwellen.
+- **Mindestdauer pro Stufe** (gegen Relaisklappern) und Hysterese liegen auf der Pi-Seite in
+  `ferrari/fans.py` (Meilenstein 2).
 - **Failsafe:** Kommt 1 s lang kein `R`, gehen alle Relais aus, außer denen in der Keep-Maske.
   Die Keep-Maske ist `keep_on_timeout` in `config.yaml`, aktuell nur der Fernseher. Das ist
   getestet: Wenn die Software hängt oder neu startet, gehen die Ventilatoren aus, das Bild bleibt.
@@ -352,6 +352,37 @@ Anzeige schreibt den echten Abwürg-Zähler.
 - **Meilenstein 10 (Nitro):** `step(..., nitro=True)` multipliziert den Antrieb mit
   `nitro_power`. Das Nitro-Meter füllt sich über `distance_m`.
 
+## Ventilatoren (Meilenstein 2)
+
+Plan und Testergebnisse: [meilenstein2.md](meilenstein2.md). Parameter: Abschnitt `fans` in
+`config.yaml`.
+
+- **`fans.Fans` ist rein rechnerisch** wie `sim.Car`: `update(dt, speed_kmh, enabled)` liefert
+  die Stufe jedes Ventilators. Die Hauptschleife gibt sie über `update_fans()` an
+  `relay.set_fan()` weiter. `tools/dash.py` nutzt dieselbe Funktion.
+- **Regeln:**
+  - Hochschalten ab der Schwelle (15/90/180 km/h), zurück erst 10 km/h darunter.
+  - Nach einem Wechsel bleibt ein Ventilator mindestens 3 s auf seiner Stufe.
+  - Standby und der Schalter „Ventilatoren An/Aus“ schalten sofort ab und starten keine
+    Mindestdauer. Beim Wiedereinschalten laufen die Ventilatoren also sofort an.
+  - Alle Ventilatoren bekommen dieselbe Stufe, gewechselt wird im Abstand von 0,4 s
+    (`stagger_s`). Ein einzelner Ventilator wird dadurch nicht verzögert.
+- **Schalter:** geschlossen = aus. Offen, nicht verdrahtet oder Pico nicht verbunden = frei.
+  Ein fehlender Eingang soll die Ventilatoren nicht dauerhaft stilllegen.
+- **Beim Beenden** setzt die Software die Ventilatoren sofort auf 0, statt auf den
+  Firmware-Timeout (1 s) zu warten. Der Fernseher bleibt an.
+- **Nur angeschlossene Ventilatoren** stehen in `relay.fans`, sonst klackern leere Relais mit.
+  Zurzeit ist es einer.
+- **Hardware geprüft:** Board RELM-16 ist active-low. Kanal n schaltet r(n+1), der Failsafe
+  greift. Der Pro Micro wird zusätzlich über RAW aus dem 5 V des Boards versorgt, weil ohne
+  USB sonst alle Relais anziehen (Details in [pins.md](pins.md)).
+
+### Für die nächsten Meilensteine
+
+- **Meilenstein 5 (Fernseher):** Das Ventilatorsymbol mit drei Balken zeigt `fans.stages`.
+- **Meilenstein 8 (Truthahn):** Während des Spiels `fans.update(dt, None, True)` aufrufen,
+  wie im Standby.
+
 ## Offene Punkte aus Meilenstein 0
 
 - **DAC** fehlt noch (höhere Stiftleiste). Danach: Hörtest, DAC-Pegel auf 100 %, prüfen, dass
@@ -360,7 +391,7 @@ Anzeige schreibt den echten Abwürg-Zähler.
   Neustarts getestet (Watchdog-Test), noch nicht durch echtes Abstecken.
 - **Konsole** ist noch nicht verdrahtet: Raststufen der Drehgeber, Entprellzeit und Glättung der
   Potis mit echter Hardware prüfen.
-- **Relaisboard** ist noch nicht angeschlossen: Polarität prüfen (active-low?).
+- ~~**Relaisboard** ist noch nicht angeschlossen: Polarität prüfen~~ Erledigt in Meilenstein 2: active-low, Zuordnung und Failsafe geprüft, Pro Micro zusätzlich über RAW versorgt ([pins.md](pins.md)).
 
 ## Offene Punkte aus Meilenstein 1
 
@@ -368,3 +399,10 @@ Anzeige schreibt den echten Abwürg-Zähler.
   (`accel_scale`), Ausrollen (`rolling_resistance`, `engine_brake`), Quietschen beim Lenken
   (`skid.steer_rate`, bisher nur geschätzt), Vorwarnzeit vor dem Abwürgen (`warn_rpm`).
 - **Echtes Zündschloss** einbauen, danach `wheel.ignition_button` aus `config.yaml` entfernen.
+
+## Offene Punkte aus Meilenstein 2
+
+- **Das Lenkrad trennt sich beim Abschalten des Ventilators unter Netzspannung**, 2 von 11
+  Wechseln. Abhilfe: RC-Glied 0,1 µF X2 + 100 Ω parallel zu jedem Ventilator, Ferrit am
+  USB-Kabel des Lenkrads. Danach den Test aus meilenstein2.md wiederholen.
+- **Gehäuse für das Relaisboard** (Berührschutz 230 V).

@@ -73,7 +73,19 @@ verteilt. Welches Gerät an welchem Kanal hängt, steht in `config.yaml` unter `
   den meisten Boards mit Optokopplern. Sonst `ACTIVE_LOW` in relay.ino auf 0 setzen.
 - Pro Micro in der **5-V/16-MHz-Version**. Ein 3,3-V-Board kann die Eingänge eines 5-V-Relaisboards
   nicht sicher schalten.
-- Relaisspulen nicht aus dem Pro Micro versorgen: 16 Relais brauchen gut 1 A an JD-VCC.
+- Relaisspulen nicht aus dem Pro Micro versorgen: 16 Relais brauchen gut 1 A.
+- **Board:** BerryBase RELM-16, active-low (geprüft). Es hat keinen Jumper VCC–JD-VCC,
+  Optokoppler und Spulen hängen am selben 5 V der Schraubklemme.
+- **Pro Micro zusätzlich aus dem 5 V des Relaisboards versorgen:** +5 V der Schraubklemme an
+  **RAW** (nicht VCC), GND gemeinsam. Grund: Ist der Pro Micro stromlos (USB ab), fließt
+  Strom aus dem 5 V des Boards durch die Optokoppler-LEDs in seine Pins und über deren
+  Schutzdioden ab. Dann ziehen *alle* Relais an, die Ventilatoren also auf Stufe 3. Mit
+  der Versorgung über RAW läuft der Pro Micro ohne USB weiter, und der Failsafe schaltet
+  nach 1 s ab (getestet, auch mit Keep-Maske).
+  - RAW, weil der Pro Micro eine Diode zwischen USB-5-V und RAW hat: Es fließt kein Strom
+    zurück in den USB-Port des Pi. Voraussetzung: Lötbrücke J1 offen (ist sie).
+  - Der Pro Micro läuft so mit ≈ 4,7 V. Bei HIGH liegen an der Optokoppler-LED dann nur
+    ≈ 0,3 V, das Relais bleibt sicher aus.
 
 ### Verdrahtung eines Ventilators
 

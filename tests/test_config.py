@@ -113,3 +113,31 @@ def test_torque_curve_sorted(raw):
 def test_rpm_order(raw):
     raw["drive"]["stall_rpm"] = 1000
     assert any(e.startswith("drive.idle_rpm") for e in errors(raw))
+
+
+def test_fans_config():
+    cfg = config.load()
+    assert cfg.fans.thresholds_kmh == [15.0, 90.0, 180.0]
+    assert cfg.fans.switch == "fans"
+
+
+def test_fans_thresholds_invalid(raw):
+    raw["fans"]["thresholds_kmh"] = [90, 15, 180]
+    assert any("fans.thresholds_kmh" in e and "aufsteigend" in e for e in errors(raw))
+    raw["fans"]["thresholds_kmh"] = [15, 90]
+    assert any("drei positive" in e for e in errors(raw))
+
+
+def test_fans_hysteresis_too_large(raw):
+    raw["fans"]["hysteresis_kmh"] = 80
+    assert any("fans.hysteresis_kmh" in e for e in errors(raw))
+
+
+def test_fans_unknown_switch(raw):
+    raw["fans"]["switch"] = "nope"
+    assert any("fans.switch" in e for e in errors(raw))
+
+
+def test_fans_switch_optional(raw):
+    raw["fans"]["switch"] = None
+    assert parse(raw).fans.switch is None

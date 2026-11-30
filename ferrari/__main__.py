@@ -1,8 +1,8 @@
 """Einstiegspunkt:  python -m ferrari [--config PFAD] [-v]
 
 Geräte verbinden, Lautstärken über die Drehgeber steuern und speichern, Fahrsimulation
-(Standby/Fahrt, Meilenstein 1). Ton, Ventilatoren und Anzeige kommen mit den nächsten
-Meilensteinen.
+(Standby/Fahrt, Meilenstein 1), Ventilatoren (Meilenstein 2). Ton und Anzeige kommen mit den
+nächsten Meilensteinen.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from .devices.pico import Pico
 from .devices.relay import Relay
 from .devices.wheel import Wheel
 from .drive import DRIVING, Drive
+from .fans import Fans
 from .persist import DEFAULTS, Store
 from .sdnotify import notify
 
@@ -28,6 +29,21 @@ log = logging.getLogger("ferrari")
 TICK_S = 1 / 50
 MAX_DT = 0.1        # nach einem Hänger springt das Auto nicht
 STATUS_S = 1.0      # Statuszeile im Debug-Log
+
+
+def fans_enabled(cfg, pico) -> bool:
+    """Schalter "Ventilatoren An/Aus": geschlossen = aus. Offen, nicht verdrahtet oder Pico
+    nicht verbunden = an."""
+    if cfg.fans.switch is None or not pico.configured:
+        return True   # pico.state hält nach einem Verbindungsverlust den alten Stand
+    return not pico.state.get(cfg.fans.switch, False)
+
+
+def update_fans(fans, relay, pico, drive, cfg, dt):
+    st = drive.car_state
+    stages = fans.update(dt, st.speed_kmh if st else None, fans_enabled(cfg, pico))
+    for i, s in enumerate(stages):
+        relay.set_fan(i, s)   # sendet nur bei einer Änderung der Maske
 
 
 def main(argv=None) -> int:
@@ -54,6 +70,7 @@ def main(argv=None) -> int:
         mixer.set_volume(ch, store.get("volume", ch))
 
     drive = Drive(cfg, store)
+    fans = Fans(cfg.fans, len(cfg.relay.fans))
     events: queue.Queue = queue.Queue()
     wheel = Wheel(cfg.wheel, events)
     pico = Pico(cfg.pico, events)
@@ -104,21 +121,29 @@ def main(argv=None) -> int:
                 else:
                     log.info("%s", e)
             now = time.monotonic()
-            drive.tick(min(now - last, MAX_DT), wheel.state)  # protokolliert selbst
+            dt = min(now - last, MAX_DT)
+            drive.tick(dt, wheel.state)  # protokolliert selbst
             last = now
+            update_fans(fans, relay, pico, drive, cfg, dt)
             if log.isEnabledFor(logging.DEBUG) and now >= next_status:
                 next_status = now + STATUS_S
                 st = drive.car_state
                 if drive.mode == DRIVING and st:
-                    log.debug("%3.0f km/h  Gang %s  %4.0f U/min%s%s  Leerlauf %2.0f s",
+                    log.debug("%3.0f km/h  Gang %s  %4.0f U/min%s%s  Leerlauf %2.0f s  "
+                              "Ventilatoren %s",
                               st.speed_kmh, st.gear_label, st.rpm,
                               "  HOCHSCHALTEN" if st.limiter else "",
-                              "  RUNTERSCHALTEN" if st.stall_warning else "", drive.idle_s)
+                              "  RUNTERSCHALTEN" if st.stall_warning else "", drive.idle_s,
+                              fans.stages)
             store.tick()
             notify("WATCHDOG=1")
     finally:
         notify("STOPPING=1")
         log.info("beende")
+        # Ventilatoren gleich aus, nicht erst nach dem Firmware-Timeout (1 s). Der Fernseher
+        # bleibt an.
+        for i in range(len(cfg.relay.fans)):
+            relay.set_fan(i, 0)
         store.flush()
         for t in threads:
             t.stop()

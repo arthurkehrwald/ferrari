@@ -21,7 +21,8 @@ Festival-Steckdose ── PRCD ── Zuleitung ── Kaltgerätebuchse ── 
     und den Verstärker ein.
   - Ist der Pi aus, fällt das Netzrelais ab. Dann fehlt dem 16er-Relaisboard die
     Spulenspannung, also sind auch Ventilatoren und Fernseher aus. Pico und Pro Micro hängen
-    am USB des Pi und gehen mit ihm aus.
+    am USB des Pi und gehen mit ihm aus. Der Pro Micro wird zusätzlich aus dem 5 V des
+    Relaisboards versorgt (siehe [pins.md](pins.md)), das geht ebenfalls mit aus.
   - Der Verstärker hängt am geschalteten Zweig, damit es beim Ausschalten des DAC nicht in den
     Lautsprechern knallt.
 - **Solange der Pi läuft, die Software aber nicht:** Das Netzrelais bleibt an. Die
@@ -102,7 +103,7 @@ wären es im schlimmsten Fall 36 A. Deshalb setzt die Pico-Firmware Grün und Bl
   |---|---|---|
   | LED-Leitung 0 – 4 (je zwei Streifen) | je 3 A | 1,5 mm² |
   | Matrix-Module | 3 A | 0,75 mm² |
-  | Relaisboard (JD-VCC) | 2 A | 0,75 mm² |
+  | Relaisboard (und RAW des Pro Micro) | 2 A | 0,75 mm² |
   | HF-Modulator | 1 A | 0,5 mm² |
   | Logik (Pegelwandler) | 1 A | 0,5 mm² |
 

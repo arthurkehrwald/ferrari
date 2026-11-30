@@ -100,15 +100,30 @@ relay:
   heartbeat_s: 0.2          # Die Firmware schaltet nach 1 s ohne Nachricht ab
   timeout_s: 1.0
   # Kanalnummern 0..15 auf dem Relaisboard. Ventilator: [an/aus, Stufe 1 / weiter, Stufe 2 / 3]
+  # Nur angeschlossene Ventilatoren eintragen, sonst klackern leere Relais mit.
   fans:
     - [0, 1, 2]
-    - [3, 4, 5]
-    - [6, 7, 8]
-    - [9, 10, 11]
+    # - [3, 4, 5]
+    # - [6, 7, 8]
+    # - [9, 10, 11]
   tv: 12
   # Frei: 13, 14, 15 (Strobos, Nebelmaschine, Diskokugel)
   # Diese Geräte behalten bei Verbindungsverlust zum Pi ihren Zustand
   keep_on_timeout: [tv]
+
+# Ventilatoren (Meilenstein 2). Welche Relais: relay.fans
+fans:
+  # Ab dieser Geschwindigkeit gilt Stufe 1, 2, 3 (km/h, aufsteigend)
+  thresholds_kmh: [15, 90, 180]
+  # Zurückgeschaltet wird erst so weit unter der Schwelle
+  hysteresis_kmh: 10
+  # Eine Stufe bleibt mindestens so lange, bevor die Geschwindigkeit sie wieder ändert.
+  # Standby und Schalter schalten sofort ab.
+  min_stage_s: 3.0
+  # Mehrere Ventilatoren schalten nacheinander in diesem Abstand
+  stagger_s: 0.4
+  # Schalter unter pico.switches. Geschlossen = Ventilatoren aus, offen oder Pico weg = an.
+  switch: fans
 
 audio:
   # Virtuelle PipeWire-Sinks aus setup/pipewire/

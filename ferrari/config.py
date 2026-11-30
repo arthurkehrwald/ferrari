@@ -146,6 +146,16 @@ class RelayConfig:
 
 
 @dataclass
+class FanConfig:
+    thresholds_kmh: list[float]   # ab hier Stufe 1, 2, 3
+    hysteresis_kmh: float
+    min_stage_s: float
+    stagger_s: float
+    # Name des Schalters unter pico.switches. Geschlossen = Ventilatoren aus.
+    switch: str | None = "fans"
+
+
+@dataclass
 class AudioConfig:
     sinks: dict[str, str]
     volume_step: float
@@ -161,6 +171,7 @@ class Config:
     relay: RelayConfig
     audio: AudioConfig
     drive: DriveConfig
+    fans: FanConfig
     source: Path | None = field(default=None, compare=False)
 
 
@@ -363,10 +374,41 @@ def _parse(raw: dict) -> Config:
                         if isinstance(v, (int, float)) and not isinstance(v, bool)},
     )
 
+    fans_cfg = _parse_fans(r, r.get(raw, "fans", "", dict) or {})
+    if fans_cfg.switch is not None and fans_cfg.switch not in pico.switches:
+        r.err("fans.switch", f"{fans_cfg.switch!r} steht nicht unter pico.switches")
+
     if r.errors:
         raise ConfigError(r.errors)
     return Config(persist=persist, wheel=wheel, pico=pico, relay=relay, audio=audio,
-                  drive=drive)
+                  drive=drive, fans=fans_cfg)
+
+
+def _parse_fans(r: _Reader, s: dict) -> FanConfig:
+    P = "fans"
+    th = r.get(s, "thresholds_kmh", P, list) or []
+    if not (len(th) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                 and x > 0 for x in th)):
+        r.err(f"{P}.thresholds_kmh", "erwartet drei positive Zahlen (Stufe 1, 2, 3)")
+        th = []
+    elif any(b <= a for a, b in zip(th, th[1:])):
+        r.err(f"{P}.thresholds_kmh", "muss aufsteigend sein")
+    f = FanConfig(
+        thresholds_kmh=[float(x) for x in th],
+        hysteresis_kmh=r.num(s, "hysteresis_kmh", P, lo=0),
+        min_stage_s=r.num(s, "min_stage_s", P, lo=0, hi=60),
+        stagger_s=r.num(s, "stagger_s", P, lo=0, hi=5),
+        switch=r.get(s, "switch", P, None, default=None),
+    )
+    if f.switch is not None and not isinstance(f.switch, str):
+        r.err(f"{P}.switch", f"erwartet einen Schalternamen oder null, ist {f.switch!r}")
+    if th and f.hysteresis_kmh is not None:
+        if f.hysteresis_kmh >= th[0]:
+            r.err(f"{P}.hysteresis_kmh", "muss kleiner als die erste Schwelle sein")
+        elif any(b - a <= f.hysteresis_kmh for a, b in zip(th, th[1:])):
+            r.err(f"{P}.hysteresis_kmh", "muss kleiner als der Abstand zwischen zwei "
+                                         "Schwellen sein")
+    return f
 
 
 def _parse_drive(r: _Reader, s: dict) -> DriveConfig:
