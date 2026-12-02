@@ -15,11 +15,11 @@ Ein "Auto" für ein Festival. Es ist eine einfache Konstruktion aus Holz und Alu
 
 | # | Element | Typ | Pins | Funktion |
 |---|---|---|---|---|
-| 1 | Play/Pause | Taster | 1 | Musik |
-| 2 | Nächster Track | Taster | 1 | Musik |
-| 3 | Vorheriger Track | Taster | 1 | Musik |
-| 4 | Stopp | Taster | 1 | Musik |
-| 5 | Auswerfen | Taster | 1 | CD auswerfen |
+| 1 | Nächster Track | Taster | 1 | Musik |
+| 2 | Vorheriger Track | Taster | 1 | Musik |
+| 3 | Auswerfen | Taster | 1 | CD auswerfen |
+| 4 | Grüne LED | LED | 1 |Status CD-Laufwerk |
+| 5 | Rote LED | LED | 1 | Status CD-Laufwerk |
 | 6 | Musik-Lautstärke | Inkrementalgeber (A/B) | 2 | Lautstärke der Musik |
 | 7 | Effekt-Lautstärke | Inkrementalgeber (A/B) | 2 | Lautstärke von allem außer Musik |
 | 8 | Nitro | Taster | 1 | Fahrtmodus |
@@ -62,11 +62,15 @@ DAC-HAT → Verstärker → 2x Mitteltöner, 1x Subwoofer
 
 ### CD-Spieler
 
-- Beim Einlegen einer CD startet die Wiedergabe automatisch, sofern die Quelle auf CD steht.
-- __Play/Pause__: Wiedergabe starten oder an der aktuellen Stelle pausieren.
-- __Nächster/Vorheriger Track__: Track wechseln.
-- __Stopp__: Wiedergabe beenden und auf Track 1 zurücksetzen.
-- Am Ende der CD wird auf Track 1 zurückgesetzt und pausiert. Mit Play startet sie neu.
+- Das Laufwerk ist ein Apple SuperDrive. Es hat keinen eigenen Knopf zum Auswerfen und keine "Schublade". Man steckt die CD in einen Schlitz.
+- Beim Einlegen einer CD startet die Wiedergabe automatisch.
+- Am Ende der CD wird sie ausgeworfen.
+- Die Bedienung ist so konzipiert, dass nie eine CD im Laufwerk ist, wenn sie nicht auch gespielt wird. Es soll vermieden werden, dass betrunkene oder dumme Nutzer mit Gewalt eine weitere CD in das Laufwerk stopfen.
+- Bedienelemente:
+    - __Nächster/Vorheriger Track__: Track wechseln
+    - __Auswerfen__: CD wird ausgeworfen
+    - __Status-LED__: Grün wenn keine CD im Laufwerk. Rot wenn CD im Laufwerk. Blinkt kurz rot, wenn CD entnommen werden soll. Ich denke nicht, dass man ohne zusätzliche Sensoren feststellen kann, ob die CD entnommen wurde. Entweder eine grüne und eine rote oder eine RGB-LED. Je nachdem was ich in der Werkstatt finde.
+
 
 ## Steuerung
 
@@ -115,7 +119,7 @@ Zurücksetzen lassen sich die Zähler nur über SSH oder mit Maus und Tastatur, 
 - Die LED-Streifen zeigen dieselben Lichtimpulse wie beim Fahren, nur sehr langsam.
 
 #### Fernseher
-Auf dem Röhrenfernseher laufen konfigurierbare Videos. Die Videos sind lokal gespeichert und werden in YAML mit Dateipfad, Displayname und Ersteller dokumentiert. Jedes Video kann einem oder mehreren Tags zugeordnet werden und optional einen Link zur Quelle und eine ID haben. Aus diesen Tags und IDs lässt sich ebenfalls in YAML ein "Fernsehprogramm" erstellen. Jeder Programmpunkt hat eine Startzeit. Wenn die Systemuhr diese Zeit erreicht, beginnt das entsprechende Programm. Ein Programm endet, wenn das nächste anfängt. Wenn es nur ein Programm gibt, wird es immer gespielt. Wenn der Standbymodus startet, wird das Programm ausgewählt, dessen Startzeitpunkt am kürzesten zurückliegt. Welche Videos abgespielt werden bestimmt entweder eine Liste aus Tags, aus denen zufällig Videos ausgewählt werden, oder eine Liste aus IDs, die in der angegeben Reihenfolge in Dauerschleife abgespielt werden. Es gibt einen besonderen Programmpunkt ohne Ersteller und ohne ID- oder Tag-Liste: Die Sendepause. Während einer Sendepause werden keine Videos abgespielt sondern es wird ein Bildschirmschoner angezeigt. Es ist der klassische DVD-Spieler Bildschirmschoner, bei dem ein konfigurierbares kleines Bild vor schwarzem Hintergrund mit konstanter Geschwindigkeit über den Bildschirm wandert und an den Bildschirmrändern abprallt. Beim Übergang zwischen zwei Videos oder Programmpunkten wird kurz ein rauschendes Störbild angezeigt. Nach jedem Video wird in großen Buchstaben vor schwarzem Hintergrund in vier Zeilen "Das war\n\<Displayname>\nvon\n\<Ersteller>" angezeigt. Vor jedem Video dann "Es folgt\n\<Displayname>\nvon\n\<Ersteller>". Dabei sind Displayname und Ersteller in deutlich größerer Schrift. Wenn die Pedale betätigt werden, informiert der Fernseher, dass der Motor mit dem Schlüssel gestartet werden muss.
+Auf dem Röhrenfernseher laufen konfigurierbare Videos. Die Videos sind lokal gespeichert und werden in YAML mit Dateipfad, Displayname und Ersteller (optional) dokumentiert. Jedes Video kann einem oder mehreren Tags zugeordnet werden und optional einen Link zur Quelle und eine ID haben. Aus diesen Tags und IDs lässt sich ebenfalls in YAML ein "Fernsehprogramm" erstellen. Jeder Programmpunkt hat eine Startzeit und optional einen Tag. Mit Tag ist das deutsche Wort gemeint. Der Wert ist eine ganze Zahl >0. Sollten durch die Nummerierung der Tage in den Programmpunkten Lücken entstehen (z.B. Tag 1, Tag 2, Tag 5), muss das bei der Validierung der config gemeldet werden. Dem aktuellen Datum wird ein Tag in der Spanne zwischen dem kleinsten und dem größten Wert zugewiesen. Dabei ist der 1. Januar 1970 Tag 1. Alle darauffolgenden Tage haben jeweils aufsteigende Indices. Nach dem letzten Tag in der Spanne geht es wieder mit Tag 1 weiter (Modulo). Wenn ein Programmpunkt keinen Tag-Wert hat, gilt er für alle Tage. Wenn die Systemuhr die Startzeit eines am aktuellen Datum geltenden Programmpunkt erreicht, beginnt der entsprechende Programmpunkt. Ein Programmpunkt endet, wenn der nächste anfängt (auch über 0 Uhr hinaus). Wenn der Standbymodus startet, wird der Programmpunkt ausgewählt, dessen Startzeitpunkt am kürzesten zurückliegt. Welche Videos abgespielt werden, bestimmt entweder eine Liste aus Tags, aus denen in zufälliger Reihenfolge Videos ausgewählt werden, oder eine Liste aus IDs, die in der angegeben Reihenfolge in Dauerschleife abgespielt werden. Wenn im ersten Fall alle Videos mit den genannten Tags abgespielt wurden, wird eine neue zufällige Reihenfolge generiert und die Videos erneut abgespielt. Es gibt einen besonderen Programmpunkt ohne die üblichen Einträge: Die Sendepause. Während einer Sendepause werden keine Videos abgespielt sondern es wird ein Bildschirmschoner angezeigt. Es ist der klassische DVD-Spieler Bildschirmschoner, bei dem ein konfigurierbares kleines Bild vor schwarzem Hintergrund mit konstanter Geschwindigkeit diagonal über den Bildschirm wandert und an den Bildschirmrändern abprallt. Beim Übergang zwischen zwei Videos oder Programmpunkten wird kurz ein rauschendes Störbild angezeigt. Nach jedem Video wird in großen Buchstaben vor schwarzem Hintergrund in vier Zeilen "Das war\n\<Displayname>\nvon\n\<Ersteller>" angezeigt. Vor jedem Video dann "Es folgt\n\<Displayname>\nvon\n\<Ersteller>". Dabei sind Displayname und Ersteller in deutlich größerer Schrift. Wenn kein Ersteller angegeben wurde, sind es nur die ersten zwei Zeilen. Wenn die Pedale betätigt werden oder das Lenkrad gedreht wird, informiert der Fernseher, dass der Motor mit dem Schlüssel gestartet werden muss.
 
 Dieser Modus wird aktiviert:
 
@@ -157,56 +161,66 @@ __Ton__: Die Lautsprecher erzeugen Fahrtgeräusche basierend auf Geschwindigkeit
 __Ventilatoren__: Sie drehen sich je nach Geschwindigkeit schneller oder langsamer. Die Schwellen für die Stufen stehen in der Konfiguration.
 
 __Röhrenfernseher__:
+- Schwarzer Hintergrund
 - Geschwindigkeit in km/h als Zahl in der Mitte
 - Eingelegter Gang (N, 1 bis 6)
 - Drehzahl als Zahl und als Balken, der sich zu einer hohen maximalen Drehzahl füllt
 - Ventilatorgeschwindigkeit mit einem Ventilatorsymbol und drei Balken
 - Nitro-Meter als Balken
 - Abwürg-Zähler
-- Warnungen ("RUNTERSCHALTEN!", "HOCHSCHALTEN!")
+- Warnungen ("RUNTERSCHALTEN!", "HOCHSCHALTEN!") blinken. Die restlichen Anzeigeelemente verschwinden.
+- An den Rändern wird die Bewegung des Autos anhand von Rechtecken (nur die Seitenlinien, nicht gefüllt) visualisiert. Die Rechtecke erscheinen ca. 3cm von den Bildschirmrändern entfernt und umrahmen die restlichen Elemente. Sie bewegen sich passend zur Geschwindigkeit auf die Bildschirmränder zu, sodass ein visueller Effekt wie in einem Tunnel entsteht. Je höher die Geschwindigkeit, desto mehr Rechtecke sind gleichzeitig sichtbar. Die Linien sollten dabei nie zu dünn werden oder überlappen. Die Deckkraft der Rechtecke erhöht sich zum Rand hin. Beim Lenken verschieben sich die Rechtecke von links nach rechts, als würde man im Tunnel um eine Kurve fahren.
 - Alle Grafiken gestalte ich selbst (Vektor oder Raster?)
-- Zwischen 200 und 250 (konfigurierbar) crossfade zwischen üblicher Anzeige und statischem Bild (Vollbild ohne Verzerrung, mit Transparenz, Pfad konfigurierbar)
-- Zwischen 250 und 280 (konfigurierbar) graduelles einblenden eines kontinierlich von links nach rechts scrollenden Bildes. Es werden zwei Kopien des Bildes dargestellt, sodass der linke Rand direkt auf den rechten Rand folgt.
-    - Volle Bildhöhe
-    - Ohne Transparenz
-    - Schwarzer Hintergrund falls doch transparent
-    - Breiter als Bildschirm
-    - Sonderfall wenn es nicht breiter ist nicht behandeln
+- Zwischen 200 und 250 (konfigurierbar) crossfade zwischen üblicher Anzeige (inkl. Warnungen und Rechtecke) und statischem Bild (Vollbild ohne Verzerrung, mit Transparenz, Pfad konfigurierbar)
+- Zwischen 250 und 280 (konfigurierbar) graduelles einblenden eines kontinierlich von links nach rechts scrollenden Bildes hinter dem ersten Bild. Es werden mehrere (üblicherweise 2) Kopien des Bildes dargestellt, sodass der linke Rand direkt auf den rechten Rand folgt und der ganze Bildschirm gefüllt ist.
 
 __LED-Streifen__:
 - Lichtimpulse laufen von vorne zum Fahrer hin, ihre Geschwindigkeit hängt von der virtuellen Geschwindigkeit ab.
 - Bei Nitro wird invertiert, welche LEDs an und welche aus sind, damit es insgesamt deutlich heller wird. Bei Nitro blinkt nichts, damit es nicht mit der Drehzahlwarnung verwechselt wird.
-- Bei gefährlich niedriger Drehzahl blinken die Streifen. Das hat Vorrang vor allem anderen.
+- Beim Lenken bewegen sich die Lichtimpulse diagonal. Sie sollten daher warscheinlich über LED Streifen hinweg ein einheitliches Koordinatensystem haben. Eine Mögliche Umsetzung wären zufällig angeordnete Kreise auf einer Fläche, in der jeder LED Streifen eine festgelegte Position einnimmt.
+- Während Warnungen zum Hoch- oder Runterschalten blinken die Streifen. Die Lichtimpulse gehen dabei weiter. Die Streifen gehen nur immer wieder kurz aus.
 
-### Super-Turbo-Truthahn-Kicker-Modus
+### Mini-Spiele
+
+#### Gemeinsamkeiten
+
+__Aktivierung__:
+Die Spiele werden aus dem Standby- oder Fahrtmodus mit einem Taster gestartet. Der Fahrtmodus wird dabei abgebrochen: Motorsound stumm, Ventilatoren aus.
+
+__Ladebildschirm__:
+- Schwarzer Hintergrund
+- Logo (konfigurierbares Bild, transparent)
+- Fake-Ladebalken (ca. 3s)
+    - Unter Logo
+    - Horizontal zentriert
+    - Schlichtes weißes Rechteck außenrum
+    - Füllt sich mit unregelmäßiger Geschwindigkeit weiß
+
+__Abbruch:__
+Nach 30 Sekunden ohne relevanten Input wird das Mini-Spiel automatisch beendet. Das Spiel kann jederzeit mit dem Start-Taster abgebrochen werden. Nach dem ersten Druck wird auf dem Bildschirm gefragt ob man wirklich abbrechen will (Nochmal drücken). Dafür hat man 5s Zeit (Countdown wird angezeigt). Währenddessen wird das Spiel pausiert. Nach einer vollendeten Partie wird das Spiel automatisch beendet. Nach dem Spiel kehrt das Auto in den Standby-Modus zurück.
+
+#### Super-Turbo-Truthahn-Kicker
 
 Eine Hommage an das Easter-Egg aus __DOOM__. Alle Grafiken und Sounds werden selbst gemacht.
 
-__Aktivierung__:
-- Der Modus wird aus dem Standby- oder Fahrtmodus mit dem Truthahn-Taster gestartet.
-- Der Fahrtmodus wird dabei eingefroren: Motorsound stumm, Ventilatoren aus.
-- Während des Spiels werden der Truthahn-Taster und das Zündschloss ignoriert. Wurde das Zündschloss während des Spiels betätigt, geht es danach im Standbymodus weiter.
-- Sonst wird nach dem Spiel der vorherige Modus wiederhergestellt. Die Pedale werden dann ignoriert, bis sie einmal losgelassen wurden, damit das Auto nicht plötzlich losspringt.
-- Das Spiel kann nicht abgebrochen werden.
-
-__Spiel__:
 - Es handelt sich um ein primitives 2D-Arcadespiel, bei dem man mit den Pedalen Truthähne treten muss.
 - Auf dem Bildschirm erscheinen ein Truthahn, eine Punktzahl und ein Balken, der die verbleibende Zeit anzeigt (ca. 30 Sekunden). Davor ein Paar gebeugte Beine.
 - Wenn man fest genug in eins der Pedale tritt (obere Schwelle), streckt sich das entsprechende Bein aus und der Truthahn wird getreten.
 - Ein neuer Tritt mit diesem Pedal zählt erst, nachdem es losgelassen wurde (untere Schwelle).
+- Bis zum ersten erfolgreichen Tritt werden als Tutorial wechselnd zwei Piktogramme von den Pedalen (einmal locker, einmal durchgedrückt) angezeigt.
 - Nach x Tritten stirbt der Truthahn und ein neuer erscheint.
 - Ziel ist es, den Highscore zu knacken, bevor die Zeit ausläuft.
 - Die LED-Streifen blinken bei jedem Tritt.
 
 Die Grafik und der Ton sind sehr einfach gehalten:
 - Zwei Sprites für die Beine (ausgestreckt, gebeugt). Für die andere Seite gespiegelt.
-- Drei Sprites für den Truthahn (normal, getreten, tot). Bei einem Tritt wird kurz das Getreten-Sprite angezeigt.
-- Kurzer 8-Bit-Loop im Hintergrund. Er läuft nur, wenn über CD gerade keine Musik spielt.
+- Drei Sprites für den Truthahn (normal, getreten, tot). Bei einem Tritt wird kurz das Getreten-Sprite angezeigt. Außerdem fliegen Federn. (Ein Sprite für die Feder)
+- Kurzer 8-Bit-Loop im Hintergrund. Er läuft nur, wenn gerade keine Musik spielt.
 - Soundeffekte: Treten, Truthahngeschrei, Punkte bekommen, Game Over, Highscore geknackt
 
-### Pong-Modus
+#### Pong
 
-Vor dem Fernseher ist eine Acrlyglasplatte (hauptsächlich als Schutz). An dieser Platte sind zwei Schiebepotentiometer und ein Taster befestigt. Mit dem Taster kann der Pong-Modus gestartet und beendet werden. Nach 30 Sekunden ohne Bewegung an den Potentiometern wird der Pong-Modus automatisch beendet. Die Schiebepotentiometer bewegen die beiden "Schläger" an den Bildschirmrändern. Die Position der Potentiometer wird direkt auf die virtuellen Schläger übertragen. Möglicherweise muss der analoge Input geglättet werden, damit die Schläger nicht zittern. Ansonsten entsprechen die Regeln und auch Bild und Ton dem Original:
+Vor dem Fernseher ist eine Acrlyglasplatte (hauptsächlich als Schutz). An dieser Platte sind zwei Schiebepotentiometer und ein Start-Taster befestigt. Die Schiebepotentiometer bewegen die beiden "Schläger" an den Bildschirmrändern. Die Position der Potentiometer wird direkt auf die virtuellen Schläger übertragen. Möglicherweise muss der analoge Input geglättet werden, damit die Schläger nicht zittern. Ansonsten entsprechen die Regeln und auch Bild und Ton dem Original:
 
 #### Grundprinzip
 
@@ -214,7 +228,7 @@ Es spielen zwei Spieler gegeneinander. Das Spiel ähnelt Tischtennis in der Drau
 
 #### Punkte
 
-Verpasst ein Spieler den Ball und dieser fliegt am Schläger vorbei, bekommt der Gegner einen Punkt Danach wird der Ball neu aufgeschlagen. Wer zuerst 11 Punkte hat, gewinnt.
+Verpasst ein Spieler den Ball und dieser fliegt am Schläger vorbei, bekommt der Gegner einen Punkt. Die LED Streifen blinken kurz. Danach wird der Ball neu aufgeschlagen. Wer zuerst 11 Punkte hat, gewinnt.
 
 #### Ballphysik
 
@@ -223,6 +237,9 @@ Der Abprallwinkel hängt davon ab, wo der Ball den Schläger trifft. Treffer in 
 #### Eigenheit der Original-Hardware
 
 Die Schläger reichen nicht ganz bis zum oberen Bildrand. Dadurch entsteht eine kleine Lücke, in der ein Ball nicht zu erreichen ist. Das gilt als bekannter Quirk des Originals, weil es lange Ballwechsel begrenzt.
+
+#### Sound
+Einfache, prozedurale Piep-Effekte wie beim Original.
 
 ### Modusübergreifende Funktionen
 
