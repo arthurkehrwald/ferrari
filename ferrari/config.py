@@ -5,6 +5,7 @@ Fehler werden gesammelt und mit Pfad gemeldet, z. B.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,31 +51,63 @@ class SkidConfig:
     accel: float        # m/s² Antrieb
     brake: float        # m/s² Bremse
     min_kmh: float
+    drift_release: float  # Drift endet unter diesem Anteil des größten Lenkeinschlags
+
+
+@dataclass
+class EngineConfig:
+    """Motor aus engine-sim (Meilenstein 3)."""
+    script: Path            # Motorskript (.mr), relativ zum Repo
+    node: str               # öffentlicher Knoten im Skript, der den Motor liefert
+    fluid_steps: int        # Kostenregler der Physik, 0 = Standard des Skripts
+    frequency_scale: float  # Faktor auf die Physikrate des Skripts
+    target_latency: float   # s, Puffer zwischen Physik und Synthese
+    audio_latency: float    # s, Puffer von pw-play
+    volume: float           # Pegel des Motors relativ zu den Samples
+
+
+@dataclass
+class VehicleConfig:
+    mass_kg: float
+    drag_coefficient: float
+    frontal_area_m2: float
+    diff_ratio: float
+    tire_radius_m: float
+    rolling_resistance_n: float
+    max_clutch_torque_nm: float
+
+
+@dataclass
+class StartConfig:
+    throttle: float         # Gas beim Anlassen
+    running_rpm: float      # ab hier gilt der Motor als angesprungen
+    min_crank_s: float      # so lange läuft der Anlasser mindestens (Klang)
+    timeout_s: float        # danach gilt der Start als fehlgeschlagen
 
 
 @dataclass
 class DriveConfig:
-    idle_rpm: float
+    engine: EngineConfig
+    vehicle: VehicleConfig
+    gear_ratios: list[float]
+    max_brake: float          # m/s² bei voll getretener Bremse
+    start: StartConfig
+    idle_rpm: float           # Kupplungsautomatik: greift ab etwa dem 1,1-Fachen
+    launch_kmh: float         # bis hier schleift die Kupplung im 1. Gang
+    shift_time_s: float       # Kupplung offen beim Schalten
+    shift_blip: float         # Zwischengas beim Runterschalten (0..1)
     warn_rpm: float
     stall_rpm: float
-    max_rpm: float
-    launch_rpm: float
-    clutch_kmh: float
-    rev_up_rpm_s: float
-    rev_down_rpm_s: float
-    kmh_per_1000rpm: list[float]
-    torque_curve: list[tuple[float, float]]
-    accel_scale: float
-    rolling_resistance: float
-    air_drag: float
-    engine_brake: float
-    max_brake: float
-    limiter_cut_s: float
+    max_rpm: float            # "HOCHSCHALTEN!", Grenze für das Runterschalten
     limiter_hold_s: float
-    rpm_smoothing_s: float
     idle_timeout_s: float
     skid: SkidConfig
-    nitro_power: float
+
+    def kmh_per_1000rpm(self, gear: int) -> float:
+        """Geschwindigkeit bei 1000 U/min im Gang 1..n."""
+        v = self.vehicle
+        wheel_rpm = 1000 / (self.gear_ratios[gear - 1] * v.diff_ratio)
+        return wheel_rpm / 60 * 2 * math.pi * v.tire_radius_m * 3.6
 
 
 @dataclass
@@ -164,6 +197,16 @@ class AudioConfig:
 
 
 @dataclass
+class SoundConfig:
+    """Samples zusätzlich zum Motor (Meilenstein 3). Pfade relativ zum Repo, skid darf
+    ein Ordner sein."""
+    skid: Path | None
+    skid_volume: float
+    party_horn: Path | None
+    party_horn_volume: float
+
+
+@dataclass
 class Config:
     persist: PersistConfig
     wheel: WheelConfig
@@ -172,6 +215,7 @@ class Config:
     audio: AudioConfig
     drive: DriveConfig
     fans: FanConfig
+    sounds: SoundConfig
     source: Path | None = field(default=None, compare=False)
 
 
@@ -378,10 +422,35 @@ def _parse(raw: dict) -> Config:
     if fans_cfg.switch is not None and fans_cfg.switch not in pico.switches:
         r.err("fans.switch", f"{fans_cfg.switch!r} steht nicht unter pico.switches")
 
+    s = r.get(raw, "sounds", "", dict) or {}
+
+    def sample(key):
+        v = r.get(s, key, "sounds", None, default=None)
+        if v is not None and not isinstance(v, str):
+            r.err(f"sounds.{key}", f"erwartet einen Dateipfad oder null, ist {v!r}")
+            return None
+        return _repo_path(v)
+
+    sounds = SoundConfig(
+        skid=sample("skid"),
+        skid_volume=r.num(s, "skid_volume", "sounds", lo=0, hi=1),
+        party_horn=sample("party_horn"),
+        party_horn_volume=r.num(s, "party_horn_volume", "sounds", lo=0, hi=1),
+    )
+
     if r.errors:
         raise ConfigError(r.errors)
     return Config(persist=persist, wheel=wheel, pico=pico, relay=relay, audio=audio,
-                  drive=drive, fans=fans_cfg)
+                  drive=drive, fans=fans_cfg, sounds=sounds)
+
+
+def _repo_path(p: str | None) -> Path | None:
+    """Pfad relativ zum Repo. Fehlende Dateien sind kein Konfigurationsfehler: Der Ton
+    fällt dann weg, das Programm startet trotzdem."""
+    if p is None:
+        return None
+    path = Path(p)
+    return path if path.is_absolute() else DEFAULT_PATH.parent / path
 
 
 def _parse_fans(r: _Reader, s: dict) -> FanConfig:
@@ -414,53 +483,66 @@ def _parse_fans(r: _Reader, s: dict) -> FanConfig:
 def _parse_drive(r: _Reader, s: dict) -> DriveConfig:
     P = "drive"
 
-    def n(key, lo=0.0, hi=None):
-        return r.num(s, key, P, lo=lo, hi=hi)
+    def n(d, key, path, lo=0.0, hi=None, typ=float):
+        return r.num(d, key, path, typ, lo=lo, hi=hi)
 
-    gears = r.get(s, "kmh_per_1000rpm", P, list) or []
+    e = r.get(s, "engine", P, dict) or {}
+    pe = f"{P}.engine"
+    script = r.get(e, "script", pe, str)
+    script_path = _repo_path(script) or Path(".")
+    engine = EngineConfig(
+        script=script_path,
+        node=r.get(e, "node", pe, str),
+        fluid_steps=n(e, "fluid_steps", pe, 0, 16, int),
+        frequency_scale=n(e, "frequency_scale", pe, 0.3, 2),
+        target_latency=n(e, "target_latency", pe, 0.01, 0.5),
+        audio_latency=n(e, "audio_latency", pe, 0.005, 0.5),
+        volume=n(e, "volume", pe, 0, 4),
+    )
+
+    v = r.get(s, "vehicle", P, dict) or {}
+    pv = f"{P}.vehicle"
+    vehicle = VehicleConfig(**{k: n(v, k, pv, 1e-6) for k in (
+        "mass_kg", "drag_coefficient", "frontal_area_m2", "diff_ratio", "tire_radius_m",
+        "rolling_resistance_n", "max_clutch_torque_nm")})
+
+    gears = r.get(s, "gear_ratios", P, list) or []
     if not (1 <= len(gears) <= 8 and all(isinstance(g, (int, float)) and not isinstance(g, bool)
                                          and g > 0 for g in gears)):
-        r.err(f"{P}.kmh_per_1000rpm", "erwartet 1 bis 8 positive Zahlen")
+        r.err(f"{P}.gear_ratios", "erwartet 1 bis 8 positive Zahlen")
         gears = []
-    elif any(b <= a for a, b in zip(gears, gears[1:])):
-        r.err(f"{P}.kmh_per_1000rpm", "muss von Gang zu Gang steigen")
+    elif any(b >= a for a, b in zip(gears, gears[1:])):
+        r.err(f"{P}.gear_ratios", "muss von Gang zu Gang fallen")
 
-    curve = []
-    for i, pt in enumerate(r.get(s, "torque_curve", P, list) or []):
-        if not (isinstance(pt, list) and len(pt) == 2
-                and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in pt)):
-            r.err(f"{P}.torque_curve[{i}]", "erwartet [Drehzahl, Faktor]")
-            continue
-        curve.append((float(pt[0]), float(pt[1])))
-    if not curve:
-        r.err(f"{P}.torque_curve", "braucht mindestens einen Stützpunkt")
-    elif any(b[0] <= a[0] for a, b in zip(curve, curve[1:])):
-        r.err(f"{P}.torque_curve", "Drehzahlen müssen aufsteigend sein")
-
+    st = r.get(s, "start", P, dict) or {}
+    ps = f"{P}.start"
     sk = r.get(s, "skid", P, dict) or {}
     d = DriveConfig(
-        idle_rpm=n("idle_rpm"), warn_rpm=n("warn_rpm"), stall_rpm=n("stall_rpm"),
-        max_rpm=n("max_rpm"), launch_rpm=n("launch_rpm"), clutch_kmh=n("clutch_kmh"),
-        rev_up_rpm_s=n("rev_up_rpm_s", lo=1), rev_down_rpm_s=n("rev_down_rpm_s", lo=1),
-        kmh_per_1000rpm=[float(g) for g in gears], torque_curve=curve,
-        accel_scale=n("accel_scale"), rolling_resistance=n("rolling_resistance"),
-        air_drag=n("air_drag"), engine_brake=n("engine_brake"), max_brake=n("max_brake"),
-        limiter_cut_s=n("limiter_cut_s", hi=1), limiter_hold_s=n("limiter_hold_s", hi=5),
-        rpm_smoothing_s=n("rpm_smoothing_s", hi=1), idle_timeout_s=n("idle_timeout_s", lo=1),
+        engine=engine, vehicle=vehicle, gear_ratios=[float(g) for g in gears],
+        max_brake=n(s, "max_brake", P, 0.1),
+        start=StartConfig(
+            throttle=n(st, "throttle", ps, 0, 1), running_rpm=n(st, "running_rpm", ps, 1),
+            min_crank_s=n(st, "min_crank_s", ps, 0, 5), timeout_s=n(st, "timeout_s", ps, 0.5, 20)),
+        idle_rpm=n(s, "idle_rpm", P, 1), launch_kmh=n(s, "launch_kmh", P),
+        shift_time_s=n(s, "shift_time_s", P, 0, 1), shift_blip=n(s, "shift_blip", P, 0, 1),
+        warn_rpm=n(s, "warn_rpm", P), stall_rpm=n(s, "stall_rpm", P), max_rpm=n(s, "max_rpm", P),
+        limiter_hold_s=n(s, "limiter_hold_s", P, hi=5),
+        idle_timeout_s=n(s, "idle_timeout_s", P, lo=1),
         skid=SkidConfig(
             steer_rate=r.num(sk, "steer_rate", f"{P}.skid", lo=0.01),
             accel=r.num(sk, "accel", f"{P}.skid", lo=0.01),
             brake=r.num(sk, "brake", f"{P}.skid", lo=0.01),
             min_kmh=r.num(sk, "min_kmh", f"{P}.skid", lo=0),
+            drift_release=r.num(sk, "drift_release", f"{P}.skid", lo=0, hi=1),
         ),
-        nitro_power=n("nitro_power", lo=1),
     )
-    if None not in (d.stall_rpm, d.warn_rpm, d.idle_rpm, d.launch_rpm, d.max_rpm):
-        if not d.stall_rpm < d.idle_rpm < d.launch_rpm < d.max_rpm:
-            r.err(f"{P}.idle_rpm", "Reihenfolge muss stall_rpm < idle_rpm < launch_rpm "
-                                   "< max_rpm sein")
+    if None not in (d.stall_rpm, d.warn_rpm, d.idle_rpm, d.max_rpm):
+        if not d.stall_rpm < d.idle_rpm < d.max_rpm:
+            r.err(f"{P}.idle_rpm", "Reihenfolge muss stall_rpm < idle_rpm < max_rpm sein")
         if not d.stall_rpm < d.warn_rpm < d.max_rpm:
             r.err(f"{P}.warn_rpm", "muss zwischen stall_rpm und max_rpm liegen")
+    if None not in (d.start.running_rpm, d.stall_rpm) and d.start.running_rpm <= d.stall_rpm:
+        r.err(f"{ps}.running_rpm", "muss über stall_rpm liegen")
     return d
 
 

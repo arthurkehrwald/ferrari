@@ -1,8 +1,9 @@
 """Modi Standby und Fahrt: Zündschloss, Schaltwippen, Leerlauf-Timeout, Abwürgen.
 
 Drive verarbeitet Ereignisse der Geräte (handle) und den Lenkradzustand (tick) und meldet
-seinerseits Ereignisse. In Meilenstein 1 werden sie nur protokolliert; Ton (M3) und
-Fernseher (M5) hängen sich später daran, ohne dass sich hier etwas ändert.
+seinerseits Ereignisse. Ton (sounds.py) und später der Fernseher (M5) hängen sich daran.
+Seit Meilenstein 3 läuft der Motor in engine-sim: Anlassen und Auslaufen sind hörbar, der
+Motor läuft im Standby aus und wird dann angehalten.
 """
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ from . import devices as dev
 from .config import Config
 from .devices.wheel import WheelState, is_pressed
 from .persist import Store
-from .sim import Car, CarState
+from .engine import Engine
+from .sim import RUNNING, Car, CarState
 
 log = logging.getLogger("ferrari.drive")
 
@@ -31,7 +33,7 @@ class EngineStarted:
 
 @dataclass(frozen=True)
 class EngineStopped:
-    reason: str  # "ignition", "idle", "stall"
+    reason: str  # "ignition", "idle", "stall", "start_failed"
 
 
 @dataclass(frozen=True)
@@ -60,9 +62,12 @@ class PedalsInStandby:
 
 
 class Drive:
-    def __init__(self, cfg: Config, store: Store):
+    def __init__(self, cfg: Config, store: Store, engine: Engine | None = None):
+        if engine is None:
+            from .simple_engine import SimpleEngine
+            engine = SimpleEngine(cfg.drive)
         self.wheel_cfg = cfg.wheel
-        self.car = Car(cfg.drive)
+        self.car = Car(cfg.drive, engine)
         self.idle_timeout_s = cfg.drive.idle_timeout_s
         self.store = store
         self.mode = STANDBY
@@ -89,7 +94,7 @@ class Drive:
             target = self.car.gear + (1 if up else -1)
             if (self.car.shift_up() if up else self.car.shift_down()):
                 self._emit(Shifted(self.car.gear))
-            elif 0 <= target <= self.car.gears:
+            elif self.car.phase == RUNNING and 0 <= target <= self.car.gears:
                 self._emit(ShiftRefused(target))
 
     def _ignition(self):
@@ -101,12 +106,13 @@ class Drive:
     # --- Moduswechsel -------------------------------------------------------------------
 
     def _start(self):
-        self.car.reset()
+        self.car.start()
         self.mode = DRIVING
         self.idle_s = 0.0
         self._emit(EngineStarted())
 
     def _stop(self, reason: str):
+        self.car.stop()
         self.mode = STANDBY
         self._emit(EngineStopped(reason))
 
@@ -133,12 +139,15 @@ class Drive:
         pedals = ws.throttle > 0 or ws.brake > 0
         self._hint_cooldown = max(0.0, self._hint_cooldown - dt)
         if self.mode == STANDBY:
+            self.car.step(dt, 0.0, 0.0, ws.steer)   # Motor läuft aus, Auto bremst
             if pedals and not self._pedals_were_pressed and self._hint_cooldown == 0:
                 self._hint_cooldown = PEDAL_HINT_S
                 self._emit(PedalsInStandby())
         else:
             st = self.car.step(dt, ws.throttle, ws.brake, ws.steer)
-            if st.stalled:
+            if self.car.start_failed:
+                self._stop("start_failed")
+            elif st.stalled:
                 count = self.store.get("stall_count") + 1
                 self.store.set("stall_count", count)
                 self._emit(Stalled(count))

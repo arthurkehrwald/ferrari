@@ -1,8 +1,8 @@
 """Einstiegspunkt:  python -m ferrari [--config PFAD] [-v]
 
 Geräte verbinden, Lautstärken über die Drehgeber steuern und speichern, Fahrsimulation
-(Standby/Fahrt, Meilenstein 1), Ventilatoren (Meilenstein 2). Ton und Anzeige kommen mit den
-nächsten Meilensteinen.
+(Standby/Fahrt, Meilenstein 1), Ventilatoren (Meilenstein 2), Motorsound aus engine-sim und
+Samples (Meilenstein 3). Die Anzeige kommt mit den nächsten Meilensteinen.
 """
 from __future__ import annotations
 
@@ -20,9 +20,11 @@ from .devices.pico import Pico
 from .devices.relay import Relay
 from .devices.wheel import Wheel
 from .drive import DRIVING, Drive
+from .engine import create_engine
 from .fans import Fans
 from .persist import DEFAULTS, Store
 from .sdnotify import notify
+from .sounds import Sounds, init_mixer
 
 log = logging.getLogger("ferrari")
 
@@ -44,6 +46,24 @@ def update_fans(fans, relay, pico, drive, cfg, dt):
     stages = fans.update(dt, st.speed_kmh if st else None, fans_enabled(cfg, pico))
     for i, s in enumerate(stages):
         relay.set_fan(i, s)   # sendet nur bei einer Änderung der Maske
+
+
+def status_line(drive, fans) -> str:
+    """Statuszeile für das Debug-Log (-v) und tools/dash.py."""
+    st = drive.car_state
+    eng = drive.car.engine
+    load = ""
+    if hasattr(eng, "stats"):
+        s = eng.stats()
+        phys = "pausiert" if eng.paused else f"{s['physics_load'] * 100:3.0f} %"
+        load = f"  Physik {phys}  Aussetzer {eng.audio.dropouts}"
+    if drive.mode == DRIVING and st:
+        return (f"{st.speed_kmh:3.0f} km/h  Gang {st.gear_label}  {st.rpm:4.0f} U/min"
+                f"{'  ANLASSEN' if st.starting else ''}"
+                f"{'  HOCHSCHALTEN' if st.limiter else ''}"
+                f"{'  RUNTERSCHALTEN' if st.stall_warning else ''}"
+                f"  Leerlauf {drive.idle_s:2.0f} s  Ventilatoren {fans.stages}{load}")
+    return f"Standby  {drive.car.rpm:4.0f} U/min{load}"
 
 
 def main(argv=None) -> int:
@@ -69,7 +89,9 @@ def main(argv=None) -> int:
     for ch in ("music", "effects"):
         mixer.set_volume(ch, store.get("volume", ch))
 
-    drive = Drive(cfg, store)
+    engine = create_engine(cfg.drive, cfg.audio.sinks["effects"])
+    sounds = Sounds(cfg.sounds, init_mixer(cfg.audio.sinks["effects"]))
+    drive = Drive(cfg, store, engine)
     fans = Fans(cfg.fans, len(cfg.relay.fans))
     events: queue.Queue = queue.Queue()
     wheel = Wheel(cfg.wheel, events)
@@ -122,19 +144,14 @@ def main(argv=None) -> int:
                     log.info("%s", e)
             now = time.monotonic()
             dt = min(now - last, MAX_DT)
-            drive.tick(dt, wheel.state)  # protokolliert selbst
+            for e in drive.tick(dt, wheel.state):  # protokolliert selbst
+                sounds.handle(e)
+            sounds.update(dt, drive.car_state)
             last = now
             update_fans(fans, relay, pico, drive, cfg, dt)
             if log.isEnabledFor(logging.DEBUG) and now >= next_status:
                 next_status = now + STATUS_S
-                st = drive.car_state
-                if drive.mode == DRIVING and st:
-                    log.debug("%3.0f km/h  Gang %s  %4.0f U/min%s%s  Leerlauf %2.0f s  "
-                              "Ventilatoren %s",
-                              st.speed_kmh, st.gear_label, st.rpm,
-                              "  HOCHSCHALTEN" if st.limiter else "",
-                              "  RUNTERSCHALTEN" if st.stall_warning else "", drive.idle_s,
-                              fans.stages)
+                log.debug("%s", status_line(drive, fans))
             store.tick()
             notify("WATCHDOG=1")
     finally:
@@ -147,6 +164,8 @@ def main(argv=None) -> int:
         store.flush()
         for t in threads:
             t.stop()
+        sounds.close()
+        engine.close()
         for t in threads:
             t.join(timeout=1)
     return 0

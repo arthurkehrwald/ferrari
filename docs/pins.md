@@ -20,7 +20,7 @@ zwischen Pin und GND anschließen, ohne externe Widerstände.
 | GP6 | Truthahn-Kicker | Taster |
 | GP7 | Pong-Start/Stop | Taster |
 | GP8 | Ventilatoren An/Aus | Schalter |
-| GP9 | Alt-Sound | Schalter |
+| GP9 | frei | |
 | GP10 | Zündschloss | Schlüsselschalter |
 | GP11, GP12 | Musik-Lautstärke | Drehgeber A, B (C an GND) |
 | GP13, GP14 | Effekt-Lautstärke | Drehgeber A, B (C an GND) |
@@ -31,8 +31,8 @@ zwischen Pin und GND anschließen, ohne externe Widerstände.
 | GP27 | Pong rechts | Schiebepoti (Schleifer) |
 | GP28 | Nitro-LED (optional) | Ausgang |
 
-Bilanz: 26 nutzbare GPIOs, davon 15 Digitaleingänge (18 mit den späteren), 2 analoge
-Eingänge, 1 Ausgang und 5 LED-Leitungen. Damit ist alles belegt.
+Bilanz: 26 nutzbare GPIOs, davon 14 Digitaleingänge (17 mit den späteren), 2 analoge
+Eingänge, 1 Ausgang und 5 LED-Leitungen. GP9 bleibt frei (früher Alt-Sound, gestrichen).
 
 Einschränkungen:
 - **ADC nur an GP26 – GP28.** GP29 ist auf dem Board intern belegt (Spannungsmessung).

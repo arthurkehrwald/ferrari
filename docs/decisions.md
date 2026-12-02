@@ -1,6 +1,6 @@
 # Technische Entscheidungen
 
-Was in Meilenstein 0 und 1 entschieden wurde, warum, und was daraus für die weiteren Meilensteine
+Was in den Meilensteinen 0 bis 3 entschieden wurde, warum, und was daraus für die weiteren Meilensteine
 folgt. Pins: [pins.md](pins.md), Protokoll: [protocol.md](protocol.md).
 
 ## Aufbau der Software
@@ -8,7 +8,11 @@ folgt. Pins: [pins.md](pins.md), Protokoll: [protocol.md](protocol.md).
 ```
 ferrari/            Python-Paket, Start mit  python -m ferrari
   __main__.py       Hauptschleife (50 Hz): Ereignisse verarbeiten, Drive takten, Watchdog melden
-  sim.py            Fahrzeugmodell (rein rechnerisch), python -m ferrari.sim zum Abstimmen
+  sim.py            Steuerlogik ums Auto (Kupplung, Schalten, Anlassen, Warnungen),
+                    python -m ferrari.sim zum Abstimmen
+  engine.py         engine-sim: Skript aus config.yaml, Zustand, Audio-Thread (pw-play)
+  simple_engine.py  Ersatzmodell ohne engine-sim (Tests, Rückfallebene)
+  sounds.py         Samples (Quietschen, Partytröte) über pygame.mixer
   drive.py          Modi Standby/Fahrt, meldet Ereignisse für Ton und Anzeige
   config.py         config.yaml -> Dataclasses, mit Prüfung und Fehlermeldungen mit Pfad
   persist.py        Zähler, Highscore, Lautstärken als JSON, atomar und verzögert geschrieben
@@ -16,6 +20,9 @@ ferrari/            Python-Paket, Start mit  python -m ferrari
   audio.py          Lautstärke der virtuellen Sinks über pactl
   sdnotify.py       sd_notify für den systemd-Watchdog, ohne Abhängigkeit
   devices/          Lenkrad (hidraw), Pico und Pro Micro (seriell), je ein Thread
+engine-sim/         Submodul: Fork von engine-sim (Branch headless-linux), Build mit
+                    tools/build_engine.sh
+sounds/             Samples, Herkunft in sounds/CREDITS.md (Partytröte noch Platzhalter)
 firmware/pico/      MicroPython
 firmware/relay/     Arduino (C++)
 tools/              monitor.py, dash.py, flash_pico.sh, flash_relay.sh, deploy.sh
@@ -267,6 +274,11 @@ Entschieden nach Meilenstein 0. Details: [power.md](power.md), [parts.md](parts.
 Plan und Modell im Detail: [meilenstein1.md](meilenstein1.md). Parameter: Abschnitt `drive`
 in `config.yaml`.
 
+> Seit Meilenstein 3 rechnet engine-sim die Physik (siehe unten). Was hier über das
+> Fahrzeugmodell und seine Werte steht, gilt nur noch für das Ersatzmodell. Die Moduslogik,
+> die Ereignisse von `Drive` und das Verhalten (verweigertes Runterschalten, Abwürgen im
+> 2. Gang aus dem Stand, Begrenzer-Anzeige) gelten weiter.
+
 ### Aufbau
 
 - **`sim.Car` kennt weder Uhr noch Geräte.** Der Aufrufer übergibt `dt`, Pedale und Lenkung.
@@ -313,6 +325,10 @@ in `config.yaml`.
     Schwelle ist er voll, danach klingt er über 0,2 s ab.
   - Auslöser sind Vollgas im 1. Gang, eine Vollbremsung (etwa 0,5) und schnelles Lenken.
   - Unter `min_kmh` gibt es kein Quietschen beim Bremsen und Lenken.
+  - **Drift** (M3): Schnelles Einlenken nach außen hält den Haftungsverlust, solange das
+    Lenkrad in dieselbe Richtung eingeschlagen bleibt. Er endet beim Einschwenken (unter
+    `drift_release` des größten Einschlags), beim Lenken über die Mitte oder unter `min_kmh`.
+    Nur für den Ton, die Fahrphysik merkt davon nichts.
 
 ### Testanzeige
 
@@ -323,7 +339,7 @@ Anzeige schreibt den echten Abwürg-Zähler.
 ### Für die nächsten Meilensteine
 
 - **Meilenstein 2 (Ventilatoren):** Grundlage ist `car_state.speed_kmh`, im Standby aus.
-- **Meilenstein 3 (Ton):**
+- **Meilenstein 3 (Ton)** (umgesetzt, Paddle-Schaltverhalten inklusive, siehe unten):
   - **Eingaben für den Motorsound:** `rpm` ist schon geglättet. `power_cut` liefert das
     Stottern am Begrenzer, `skid` das Quietschen.
   - **Ereignisse:** Anlassen bei `EngineStarted`, Abstellgeräusch bei `EngineStopped` mit
@@ -383,10 +399,66 @@ Plan und Testergebnisse: [meilenstein2.md](meilenstein2.md). Parameter: Abschnit
 - **Meilenstein 8 (Truthahn):** Während des Spiels `fans.update(dt, None, True)` aufrufen,
   wie im Standby.
 
+## Fahrtgeräusche (Meilenstein 3)
+
+Plan, Messungen und Testergebnisse: [meilenstein3.md](meilenstein3.md). Parameter: `drive`
+und `sounds` in `config.yaml`.
+
+### engine-sim
+
+- **Fork als Submodul** (`engine-sim/`, Branch `headless-linux` von
+  `arthurkehrwald/engine-sim`). Gebaut wird auf dem Zielrechner (`tools/build_engine.sh`,
+  `-mcpu=native`), `deploy.sh` kopiert den Build nicht. Nach einer Änderung am C++-Code auf dem
+  Pi erneut bauen.
+- **Python-Bindung über `.pth`** in der venv, nicht kopiert.
+- **Im selben Prozess per ctypes.** Physik und Synthese laufen in C++-Threads ohne GIL. Ein
+  Absturz im C++-Code beendet den Dienst, systemd startet ihn neu.
+- **engine-sim ist die Fahrphysik**, nicht nur der Klang. `sim.Car` steuert Zündung, Anlasser,
+  Kupplung, Gang, Gas und Bremse, wie ein Fahrer mit Kupplungspedal. Abwürgen, Anlassen,
+  Begrenzer und Auslaufen sind dadurch echt zu hören.
+- **Das Skript wird aus `config.yaml` erzeugt:** Motor aus `drive.engine.script`/`node`,
+  Fahrzeug und Getriebe aus `drive.vehicle` und `drive.gear_ratios`. Python braucht die
+  Übersetzungen selbst, so gibt es nur eine Quelle.
+- **Die Simulationszeit hängt am Audio.** engine-sim regelt die Schrittzahl auf den
+  Füllstand des Synthesizers. Das ist im Original gewollt (Audio ist der Taktgeber). Folgen:
+  - Der Audio-Thread liest immer, auch ohne pw-play (dann im Echtzeittakt verworfen). Sonst
+    bleibt die Physik stehen.
+  - Für Tests und Abstimmung gibt es `es_simulate()` im Fork, das genau die verlangte Zeit
+    rechnet.
+- **Standby pausiert die Simulation**, sobald der Motor ausgelaufen ist und das Auto steht
+  (Standby bremst voll). Spart etwa 60 % eines Kerns.
+- **Rückfall:** Lädt engine-sim nicht, fährt das Auto mit `simple_engine.py` lautlos weiter.
+
+### Audio
+
+- Motor über `pw-play --target=ferrari-effects` (eigener Thread, startet pw-play nach einem
+  Abbruch neu). Samples über `pygame.mixer` mit `PULSE_SINK=ferrari-effects` und
+  `SDL_AUDIODRIVER=pulseaudio`. Beides auf dem Pi geprüft.
+- Aussetzer zählt der Audio-Thread (> 20 ms ohne Samples bei laufender Simulation).
+- **PipeWire braucht Echtzeitpriorität.** Ohne sie verpasst es unter der Last von engine-sim
+  gelegentlich einen Zyklus (256 Samples), das knallt laut. Der Benutzer muss in der Gruppe
+  `pipewire` sein (Limits aus `25-pw-rlimits.conf`), `setup.sh` trägt ihn ein. Prüfen:
+  `ps -eLo cls,rtprio,comm | grep data-loop` muss `FF` zeigen. Mit 512 Samples war es auch
+  ohne Echtzeit sauber (Ausweichlösung, +5 ms).
+- **In der Pause bekommt pw-play Stille**, sonst läuft es leer und knackt beim Fortsetzen.
+- **CPU auf dem Pi 5** mit `balanced`: 63 % eines Kerns im Leerlauf, 70 % im Mittel und bis
+  90 % kurzzeitig bei Volllast, 0 Aussetzer. `fast` liegt bei 49 / 57 / 76 %.
+
+### Für die nächsten Meilensteine
+
+- **M5 (Fernseher):** `CarState` hat kein `power_cut` mehr, dafür `starting` (Hinweis
+  „Motor startet“) und `clutch`. pygame im selben Prozess: Kommen mit der Anzeige Aussetzer
+  dazu, auf `fast` wechseln (`drive.engine.fluid_steps: 4`).
+- **M8 (Truthahn):** Einfrieren = `drive.tick()` nicht aufrufen und `car.engine.pause()`.
+  Danach `resume()`. Der Zustand bleibt exakt erhalten.
+- **M10 (Nitro):** engine-sim kennt keinen Leistungsfaktor. Dafür im Fork
+  `es_set_boost(force)` ergänzen (zusätzliche Antriebskraft wie die Bremse).
+
 ## Offene Punkte aus Meilenstein 0
 
-- **DAC** fehlt noch (höhere Stiftleiste). Danach: Hörtest, DAC-Pegel auf 100 %, prüfen, dass
-  der DAC Standard-Ausgang ist und beide Sinks darauf weiterleiten.
+- ~~**DAC** fehlt noch (höhere Stiftleiste)~~ Verbaut. Offen bleibt: Hörtest, DAC-Pegel auf 100 %,
+  prüfen, dass der DAC Standard-Ausgang ist und beide Sinks darauf weiterleiten. Geplant in
+  [meilenstein3.md](meilenstein3.md), Schritt 11.
 - **Ab- und Wiederanstecken im laufenden Betrieb:** Das Neuverbinden ist bisher nur über
   Neustarts getestet (Watchdog-Test), noch nicht durch echtes Abstecken.
 - **Konsole** ist noch nicht verdrahtet: Raststufen der Drehgeber, Entprellzeit und Glättung der
@@ -406,3 +478,13 @@ Plan und Testergebnisse: [meilenstein2.md](meilenstein2.md). Parameter: Abschnit
   Wechseln. Abhilfe: RC-Glied 0,1 µF X2 + 100 Ω parallel zu jedem Ventilator, Ferrit am
   USB-Kabel des Lenkrads. Danach den Test aus meilenstein2.md wiederholen.
 - **Gehäuse für das Relaisboard** (Berührschutz 230 V).
+
+## Offene Punkte aus Meilenstein 3
+
+- **Echtzeitpriorität für PipeWire** auf dem Pi einrichten und die Knaller-Messung
+  wiederholen (meilenstein3.md, Befunde der ersten Probefahrt).
+- **Latenz Pedal → Ton** ist merklich, aber akzeptabel. Später verkürzen.
+- **Hörtest und Probefahrt** am Lenkrad: Latenz, Schaltgefühl, Pegel, Knacken bei
+  Pause/Fortsetzen, `balanced` gegen `fast`.
+- **Echtes Sample** für die Partytröte.
+- **`setup.sh`** mit den neuen Schritten noch nicht auf einem frischen System getestet.

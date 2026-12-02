@@ -25,17 +25,16 @@ Ein "Auto" für ein Festival. Es ist eine einfache Konstruktion aus Holz und Alu
 | 8 | Nitro | Taster | 1 | Fahrtmodus |
 | 9 | Truthahn-Kicker | Taster | 1 | Startet das Spiel |
 | 10 | Ventilatoren An-Aus | Schalter | 1 | Schaltet Ventilatoren aus |
-| 11 | Alt-Sound | Schalter | 1 | Alternative Motorsounds |
-| 12 | Zündschloss | Schlüsselschalter | 1 | Modus |
-| 13 | Pong-Schieberegler | 2x Schiebepotentiometer | 2 (Analog) | Pong |
-| 14 | Pong-Start/Stop | Taster | 1 | Pong |
-| 15 | Nitro-LED (optional) | LED | 1 (Ausgang) | Zeigt an, dass Nitro bereit ist |
-| | __Summe__ | | __18__ | 17 Eingänge (davon 2 analog), 1 Ausgang |
-| 16 | *später:* Strobo-Modus | Schalter, 3 Stellungen | 2 | Aus / An / Strobo |
-| 17 | *später:* Diskokugel | Kippschalter | 1 | An / Aus |
-| | __Summe mit späteren Elementen__ | | __21__ | |
+| 11 | Zündschloss | Schlüsselschalter | 1 | Modus |
+| 12 | Pong-Schieberegler | 2x Schiebepotentiometer | 2 (Analog) | Pong |
+| 13 | Pong-Start/Stop | Taster | 1 | Pong |
+| 14 | Nitro-LED (optional) | LED | 1 (Ausgang) | Zeigt an, dass Nitro bereit ist |
+| | __Summe__ | | __17__ | 16 Eingänge (davon 2 analog), 1 Ausgang |
+| 15 | *später:* Strobo-Modus | Schalter, 3 Stellungen | 2 | Aus / An / Strobo |
+| 16 | *später:* Diskokugel | Kippschalter | 1 | An / Aus |
+| | __Summe mit späteren Elementen__ | | __20__ | |
 
-Pinverteilung (Details in docs/pins.md, maßgeblich ist config.yaml): Die Mittelkonsole und die LED-Streifen hängen an einem Raspberry Pi Pico, der per USB-Seriell mit dem Pi verbunden ist. Der Pico hat 26 nutzbare GPIOs: 21 für die Mittelkonsole (inklusive Nitro-LED und der späteren Elemente), 5 für die Datenleitungen der LED-Streifen (je zwei Streifen parallel an einer Leitung). Die Relais hängen an einem Arduino Pro Micro, ebenfalls per USB. Die GPIOs des Pi 5 belegen nur der DAC-HAT und die LED-Matrix (SPI) und sind von der Konsolenverkabelung getrennt.
+Pinverteilung (Details in docs/pins.md, maßgeblich ist config.yaml): Die Mittelkonsole und die LED-Streifen hängen an einem Raspberry Pi Pico, der per USB-Seriell mit dem Pi verbunden ist. Der Pico hat 26 nutzbare GPIOs: 20 für die Mittelkonsole (inklusive Nitro-LED und der späteren Elemente), 5 für die Datenleitungen der LED-Streifen (je zwei Streifen parallel an einer Leitung). Die Relais hängen an einem Arduino Pro Micro, ebenfalls per USB. Die GPIOs des Pi 5 belegen nur der DAC-HAT und die LED-Matrix (SPI) und sind von der Konsolenverkabelung getrennt.
 
 ## Ausgabegeräte
 
@@ -78,7 +77,7 @@ Die zentrale Kontrolleinheit des Autos ist ein Raspberry Pi 5 mit 4 GB RAM. Der 
 - __Python__ als Programmiersprache
 - __pygame__ für die Bildschirmausgabe
 - __PipeWire__ zum Mischen und Routen des Audios
-- __Motorsound__ aus Samples, die je nach Drehzahl in der Tonhöhe verschoben und überblendet werden
+- __Motorsound__ aus der Motorsimulation [engine-sim](https://github.com/arthurkehrwald/engine-sim) (Fork mit headless-Build für den Pi 5), die auch die Fahrphysik übernimmt (docs/meilenstein3.md)
 - __Mikrocontroller__: Pi Pico (Mittelkonsole und LEDs, MicroPython) und Arduino Pro Micro (Relais, C++) sind per USB-Seriell angebunden, mit einem einfachen Zeilenprotokoll und Heartbeat (docs/protocol.md). Beide Firmwares lassen sich vom Pi aus aufspielen (tools/flash_pico.sh, tools/flash_relay.sh). Der Arduino Uno bleibt als Ersatzteil übrig.
 
 ### Konfiguration
@@ -255,7 +254,6 @@ Die Schläger reichen nicht ganz bis zum oberen Bildrand. Dadurch entsteht eine 
 
 - Führen Vibrationen zu Aussetzern beim CD-Laufwerk? Falls ja, die CD beim Einlegen komplett in den RAM einlesen (Test steht aus).
 - Was zeigt die LED-Matrix, und in welchem Meilenstein kommt sie dazu?
-- Raspberry Pi DAC Pro (I²S an GPIO 18 bis 21, I²C an GPIO 2/3): Passt wegen des Kühlers erst mit einer höheren Stiftleiste, die noch bestellt werden muss.
 - Soll der Nitro-Taster eine LED haben, die anzeigt, dass Nitro verfügbar ist? Ein Pin ist dafür reserviert.
 - Was für Stroboskope kommen zum Einsatz und wie werden sie gesteuert? LED-Stroboskope lassen sich oft farblich einstellen und es gibt welche mit integriertem Mikrofon, die zwischen Strobo und konstanter Beleuchtung umgeschaltet werden können. Allerdings mit einer Infrarot-Fernbedienung. Muss ich die Fernbedienung mit einer Infrarot-LED imitieren oder gibt es eine bessere Alternative?
 - Was für eine Nebelmaschine und wie wird sie gesteuert? (Aufheizzeit, heiße Düse, Rauchmelder im Zelt beachten)

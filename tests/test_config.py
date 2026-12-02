@@ -81,8 +81,12 @@ def test_drive_and_wheel_controls():
     cfg = config.load()
     assert cfg.wheel.shift_up == 5 and cfg.wheel.shift_down == 4
     assert cfg.wheel.ignition_button == "dpad_up"
-    assert len(cfg.drive.kmh_per_1000rpm) == 6
+    assert len(cfg.drive.gear_ratios) == 6
     assert cfg.drive.skid.min_kmh == 20
+    assert cfg.drive.engine.script.is_absolute()        # relativ zum Repo aufgelöst
+    # 1. Gang bis etwa 78 km/h, 6. bis etwa 315 km/h bei 9000 U/min
+    assert 75 < cfg.drive.kmh_per_1000rpm(1) * 9 < 81
+    assert 310 < cfg.drive.kmh_per_1000rpm(6) * 9 < 320
 
 
 def test_wheel_control_invalid_and_duplicate(raw):
@@ -100,14 +104,31 @@ def test_wheel_controls_optional(raw):
     assert parse(raw).wheel.ignition_button is None
 
 
-def test_gears_must_rise(raw):
-    raw["drive"]["kmh_per_1000rpm"] = [10, 20, 15]
-    assert any(e.startswith("drive.kmh_per_1000rpm") for e in errors(raw))
+def test_gear_ratios_must_fall(raw):
+    raw["drive"]["gear_ratios"] = [3.0, 2.0, 2.5]
+    assert any(e.startswith("drive.gear_ratios") for e in errors(raw))
 
 
-def test_torque_curve_sorted(raw):
-    raw["drive"]["torque_curve"] = [[4000, 1], [1000, 0.5]]
-    assert any(e.startswith("drive.torque_curve") for e in errors(raw))
+def test_vehicle_values_positive(raw):
+    raw["drive"]["vehicle"]["mass_kg"] = 0
+    assert any(e.startswith("drive.vehicle.mass_kg") for e in errors(raw))
+
+
+def test_running_rpm_above_stall(raw):
+    raw["drive"]["start"]["running_rpm"] = raw["drive"]["stall_rpm"]
+    assert any(e.startswith("drive.start.running_rpm") for e in errors(raw))
+
+
+def test_missing_engine_script_is_not_a_config_error(raw):
+    # Fehlt das Skript, fährt das Auto mit dem Ersatzmodell (engine.create_engine)
+    raw["drive"]["engine"]["script"] = "gibt/es/nicht.mr"
+    assert not parse(raw).drive.engine.script.exists()
+
+
+def test_sounds_optional(raw):
+    raw["sounds"]["party_horn"] = None
+    cfg = parse(raw)
+    assert cfg.sounds.party_horn is None and cfg.sounds.skid.name == "skid"
 
 
 def test_rpm_order(raw):

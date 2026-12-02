@@ -1,0 +1,4 @@
+[submodule "engine-sim"]
+	path = engine-sim
+	url = https://github.com/arthurkehrwald/engine-sim.git
+	branch = headless-linux

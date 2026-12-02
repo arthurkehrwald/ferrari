@@ -31,10 +31,13 @@ sudo apt-get -y install \
     git acl alsa-utils rsync curl \
     python3-venv python3-pygame python3-yaml python3-serial \
     pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils \
-    picotool
+    picotool cmake ninja-build g++
 
 log "Benutzergruppen"
-sudo usermod -aG input,dialout,audio,video,render,cdrom "$USER_NAME"
+# pipewire: Echtzeitpriorität für PipeWire (/etc/security/limits.d/25-pw-rlimits.conf).
+# Ohne sie verpasst PipeWire unter der Last von engine-sim gelegentlich einen Zyklus, das
+# knallt laut (Meilenstein 3).
+sudo usermod -aG input,dialout,audio,video,render,cdrom,pipewire "$USER_NAME"
 
 log "Raspberry Pi DAC Pro (rpi-dacpro) in $CONFIG"
 # Eingebautes Audio aus, Pi 5 hat ohnehin keine Klinkenbuchse.
@@ -70,6 +73,12 @@ python3 -m venv --system-site-packages "$REPO/.venv"
 if [[ -f "$REPO/requirements.txt" ]]; then
     "$REPO/.venv/bin/pip" install -r "$REPO/requirements.txt"
 fi
+# Python-Bindung von engine-sim direkt aus dem Submodul importierbar machen (import engine_sim)
+SITE="$("$REPO/.venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+echo "$REPO/engine-sim/headless/python" > "$SITE/engine_sim.pth"
+
+log "engine-sim bauen (Motorsound)"
+"$REPO/tools/build_engine.sh"
 
 log "arduino-cli $ARDUINO_CLI_VERSION (Firmware für den Pro Micro)"
 mkdir -p "$HOME/.local/bin"
@@ -116,5 +125,6 @@ echo "Jetzt neu starten (DAC-Overlay, Gruppen):  sudo reboot"
 echo "Danach prüfen:"
 echo "  aplay -l                      # DAC Pro muss auftauchen"
 echo "  wpctl status                  # PipeWire sieht den DAC"
+echo "  ps -eLo cls,rtprio,comm | grep data-loop   # FF = Echtzeit"
 echo "  ls -l /dev/ferrari-*          # Lenkrad, Pico, Pro Micro"
 echo "  .venv/bin/python -m tools.monitor   # alle Eingänge live"

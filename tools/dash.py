@@ -2,9 +2,9 @@
 
     ssh -t ferrari@ferrari.local 'cd ferrari && .venv/bin/python -m tools.dash'
 
-Startet Lenkrad, Pico, Relais, Fahrsimulation und Ventilatoren im eigenen Prozess, wie der
-Dienst. Der Dienst muss
-dafür gestoppt sein (systemctl --user stop ferrari). Bedienung nur am Auto: Zündschloss oder
+Startet Lenkrad, Pico, Relais, Fahrsimulation mit Motorsound (engine-sim) und Ventilatoren
+im eigenen Prozess, wie der Dienst. Der Dienst muss dafür gestoppt sein
+(systemctl --user stop ferrari). Bedienung nur am Auto: Zündschloss oder
 Ersatzknopf startet, Wippen schalten. Taste q beendet.
 """
 from __future__ import annotations
@@ -22,8 +22,10 @@ from ferrari.devices.pico import Pico
 from ferrari.devices.relay import Relay
 from ferrari.devices.wheel import Wheel
 from ferrari.drive import DRIVING, Drive
+from ferrari.engine import create_engine
 from ferrari.fans import Fans
 from ferrari.persist import DEFAULTS, Store
+from ferrari.sounds import Sounds, init_mixer
 from tools.monitor import ListHandler, bar
 
 MAX_DT = 0.1
@@ -58,7 +60,10 @@ def run(scr, cfg):
 
     store = Store(cfg.persist.path, cfg.persist.save_delay_s,
                   dict(DEFAULTS, volume=dict(cfg.audio.default_volume)))
-    drive = Drive(cfg, store)
+    sink = cfg.audio.sinks["effects"]
+    engine = create_engine(cfg.drive, sink)
+    sounds = Sounds(cfg.sounds, init_mixer(sink))
+    drive = Drive(cfg, store, engine)
     events: queue.Queue = queue.Queue()
     fans = Fans(cfg.fans, len(cfg.relay.fans))
     wheel, pico, relay = Wheel(cfg.wheel, events), Pico(cfg.pico, events), Relay(cfg.relay, events)
@@ -78,7 +83,9 @@ def run(scr, cfg):
             now = time.monotonic()
             ws = wheel.state
             dt = min(now - last, MAX_DT)
-            drive.tick(dt, ws)
+            for e in drive.tick(dt, ws):
+                sounds.handle(e)
+            sounds.update(dt, drive.car_state)
             update_fans(fans, relay, pico, drive, cfg, dt)
             last = now
             store.tick()
@@ -91,6 +98,16 @@ def run(scr, cfg):
             dev = (f"Lenkrad {'ok' if wheel.connected else 'GETRENNT'}   "
                    f"Pico {'ok' if pico.configured else '-'}   "
                    f"Relais {'ok' if relay.connected else '-'}")
+            if hasattr(engine, "stats"):
+                s = engine.stats()
+                audio = engine.audio
+                phys = "pausiert" if engine.paused else f"{s['physics_load'] * 100:3.0f} %"
+                snd = (f"Motor: Physik {phys}   "
+                       f"Aussetzer {audio.dropouts}   "
+                       f"pw-play {'läuft' if audio.playing else 'AUS'}"
+                       f"{f' ({audio.restarts} Neustarts)' if audio.restarts else ''}")
+            else:
+                snd = "Motor: OHNE TON (engine-sim nicht geladen, Ersatzmodell)"
             if drive.mode == DRIVING and st:
                 rows.append(f"FAHRT    {dev}    Abgewürgt: {drive.stall_count}")
                 rows.append("")
@@ -100,20 +117,21 @@ def run(scr, cfg):
                     rows.append(f"  {s}        {g}")
                 rows.append(f"  {'km/h':>22}{'Gang':>22}")
                 rows.append("")
-                rpm_frac = st.rpm / cfg.drive.max_rpm
+                rpm_frac = min(1.0, st.rpm / cfg.drive.max_rpm)
                 rows.append(f"  Drehzahl {st.rpm:5.0f}  [{bar(rpm_frac, 40)}]")
                 rows.append(f"  Gas       {ws.throttle:4.2f}  [{bar(ws.throttle, 40)}]")
                 rows.append(f"  Bremse    {ws.brake:4.2f}  [{bar(ws.brake, 40)}]")
                 rows.append(f"  Lenkung  {ws.steer:+5.2f}  [{bar((ws.steer + 1) / 2, 40)}]")
+                rows.append(f"  Kupplung  {st.clutch:4.2f}  [{bar(st.clutch, 40)}]")
                 rows.append(f"  Quietschen {st.skid:3.1f}  [{bar(st.skid, 40)}]")
                 rows.append("")
                 warn = []
+                if st.starting:
+                    warn.append("ANLASSEN ...")
                 if st.limiter:
                     warn.append("HOCHSCHALTEN!")
                 if st.stall_warning and blink:
                     warn.append(">>> RUNTERSCHALTEN! <<<")
-                if st.power_cut:
-                    warn.append("(Leistung unterbrochen)")
                 rows.append("  " + "   ".join(warn))
                 rows.append(f"  Strecke {st.distance_m / 1000:6.2f} km   "
                             f"Standby in {cfg.drive.idle_timeout_s - drive.idle_s:3.0f} s ohne Pedal")
@@ -123,8 +141,10 @@ def run(scr, cfg):
                 rows.append("  Motor aus. Starten mit dem Zündschloss"
                             + (f" oder {cfg.wheel.ignition_button}"
                                if cfg.wheel.ignition_button is not None else "") + ".")
-                rows.append(f"  Gas {ws.throttle:4.2f}   Bremse {ws.brake:4.2f}")
+                rows.append(f"  Gas {ws.throttle:4.2f}   Bremse {ws.brake:4.2f}"
+                            f"   Motor {drive.car.rpm:4.0f} U/min")
             rows.append("")
+            rows.append(f"  {snd}")
             act = "?" if relay.actual_mask is None else f"{relay.actual_mask:04X}"
             th = cfg.fans.thresholds_kmh
             rows.append(f"  Ventilatoren {' '.join(f'[{bar(s / 3, 3)}]' for s in fans.stages)}"
@@ -150,6 +170,8 @@ def run(scr, cfg):
         store.flush()
         for t in threads:
             t.stop()
+        sounds.close()
+        engine.close()
 
 
 def main():

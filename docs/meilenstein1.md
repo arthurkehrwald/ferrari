@@ -45,6 +45,11 @@ tests/test_sim.py, tests/test_drive.py
 
 ## Fahrzeugmodell
 
+> **Überholt durch [Meilenstein 3](meilenstein3.md):** Die Physik rechnet jetzt engine-sim,
+> `sim.Car` ist nur noch Steuerlogik. Das Modell unten lebt vereinfacht als Ersatzmodell
+> in `ferrari/simple_engine.py` weiter (Tests, Rückfallebene). Die Werte und Parameter in
+> diesem Abschnitt gelten nicht mehr.
+
 | Größe | Modell |
 |---|---|
 | Drehzahl im Gang | `rpm = v_kmh / kmh_per_1000rpm[gang] * 1000` |

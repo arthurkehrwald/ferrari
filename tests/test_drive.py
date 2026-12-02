@@ -44,6 +44,15 @@ def ignition_switch(drive):
     return drive.tick(DT, IDLE)
 
 
+def start(drive):
+    """Zündschloss und warten, bis der Motor angesprungen ist (vorher wirken die Wippen nicht)."""
+    out = ignition_switch(drive)
+    for _ in range(50):
+        out += drive.tick(DT, IDLE)
+    assert drive.car_state is not None and not drive.car_state.starting
+    return out
+
+
 def test_is_pressed():
     assert is_pressed(WheelState(buttons=frozenset({4})), 4)
     assert not is_pressed(WheelState(), 4)
@@ -92,8 +101,14 @@ def test_paddles_ignored_in_standby(drive):
     assert drive.tick(DT, IDLE) == []
 
 
-def test_paddles_shift(drive):
+def test_paddles_ignored_while_cranking(drive):
     ignition_switch(drive)
+    press(drive, UP)
+    assert drive.tick(DT, IDLE) == []                   # auch kein ShiftRefused
+
+
+def test_paddles_shift(drive):
+    start(drive)
     press(drive, UP)
     press(drive, UP)
     press(drive, DOWN)
@@ -104,9 +119,9 @@ def test_paddles_shift(drive):
 
 
 def test_refused_downshift_is_reported(drive):
-    ignition_switch(drive)
+    start(drive)
     drive.car.gear = 3
-    drive.car.v = 150 / 3.6
+    drive.car.v = drive.car.engine.speed_ms = 150 / 3.6
     press(drive, DOWN)
     assert ShiftRefused(2) in drive.tick(DT, IDLE)
     assert drive.car.gear == 3
@@ -127,10 +142,13 @@ def test_idle_timeout(drive, cfg):
 
 
 def stall(drive):
-    ignition_switch(drive)
+    start(drive)
     press(drive, UP)
     press(drive, UP)                                    # 2. Gang im Stand
-    return drive.tick(DT, IDLE)
+    out = []
+    for _ in range(20):                                 # Kupplung greift nach dem Schalten
+        out += drive.tick(DT, IDLE)
+    return out
 
 
 def test_stall_counts_and_goes_to_standby(drive, store):
@@ -148,7 +166,26 @@ def test_restart_after_stall(drive):
     stall(drive)
     ignition_switch(drive)
     st = drive.car_state
-    assert not st.stalled and st.gear_label == "N"
+    assert not st.stalled and st.gear_label == "N" and st.starting
+
+
+def test_start_failed_goes_to_standby(drive, cfg):
+    drive.car.engine.advance = lambda dt: None          # Motor springt nie an
+    ignition_switch(drive)
+    out = []
+    for _ in range(round(cfg.drive.start.timeout_s / DT) + 5):
+        out += drive.tick(DT, IDLE)
+    assert out == [EngineStopped("start_failed")] and drive.mode == STANDBY
+
+
+def test_engine_spins_down_and_pauses_in_standby(drive):
+    start(drive)
+    assert not drive.car.engine.paused
+    ignition_switch(drive)                              # aus
+    assert drive.mode == STANDBY
+    for _ in range(200):
+        drive.tick(DT, IDLE)
+    assert drive.car.engine.rpm == 0 and drive.car.engine.paused
 
 
 def test_pedal_hint_in_standby_is_throttled(drive):
@@ -163,7 +200,7 @@ def test_pedal_hint_in_standby_is_throttled(drive):
 
 
 def test_driving_moves_car(drive):
-    ignition_switch(drive)
+    start(drive)
     press(drive, UP)
     for _ in range(100):
         drive.tick(DT, WheelState(throttle=1.0))

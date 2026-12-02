@@ -28,7 +28,7 @@ weiteres USB-Gerät braucht es einen aktiven Hub.
 | Teil | Menge | Zweck / Hinweis | Stand |
 |---|---|---|---|
 | Raspberry Pi DAC Pro | 1 | | ja |
-| Höhere Stiftleiste 2×20 (Stacking Header) und passende Abstandshalter | 1 | DAC passt sonst wegen des Kühlers nicht | kaufen |
+| Höhere Stiftleiste 2×20 (Stacking Header) und passende Abstandshalter | 1 | DAC passt sonst wegen des Kühlers nicht | ja |
 | Verstärker und Lautsprecher (2.1-System) | 1 | 2 Mitteltöner, 1 Subwoofer | ja |
 | Audiokabel DAC → Verstärker (Cinch oder Klinke) | 1 | | ja |
 | USB-CD-Laufwerk | 1 | ohne eigene Auswurftaste | bestellt |
@@ -39,7 +39,7 @@ weiteres USB-Gerät braucht es einen aktiven Hub.
 |---|---|---|---|
 | Thrustmaster T80 (Lenkrad und Pedale) | 1 | | ja |
 | Taster | 8 | Play, Next, Prev, Stopp, Auswerfen, Nitro, Truthahn, Pong | kaufen |
-| Kippschalter, 1 Kontakt | 2 | Ventilatoren An/Aus, Alt-Sound | ja |
+| Kippschalter, 1 Kontakt | 1 | Ventilatoren An/Aus | ja |
 | Schlüsselschalter (rastend) | 1 | Zündschloss | kaufen |
 | Drehgeber mit Rastung (z.B. EC11, ohne Taster) | 2 | Lautstärken, 4 Schritte pro Raststufe | ja |
 | Schiebepoti linear, 10 kΩ | 2 | Pong, an der Acrylglasplatte | ja |
