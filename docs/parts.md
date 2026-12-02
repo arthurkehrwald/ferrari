@@ -38,7 +38,8 @@ weiteres USB-Gerät braucht es einen aktiven Hub.
 | Teil | Menge | Zweck / Hinweis | Stand |
 |---|---|---|---|
 | Thrustmaster T80 (Lenkrad und Pedale) | 1 | | ja |
-| Taster | 8 | Play, Next, Prev, Stopp, Auswerfen, Nitro, Truthahn, Pong | kaufen |
+| Taster | 6 | Next, Prev, Auswerfen, Nitro, Truthahn, Pong | kaufen |
+| LED grün + rot (oder RGB, gemeinsame Kathode) + 2 Vorwiderstände 330 Ω | 1 | Status des CD-Laufwerks | kaufen |
 | Kippschalter, 1 Kontakt | 1 | Ventilatoren An/Aus | ja |
 | Schlüsselschalter (rastend) | 1 | Zündschloss | kaufen |
 | Drehgeber mit Rastung (z.B. EC11, ohne Taster) | 2 | Lautstärken, 4 Schritte pro Raststufe | ja |

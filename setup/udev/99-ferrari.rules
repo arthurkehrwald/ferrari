@@ -14,3 +14,6 @@ SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="2341", ATTRS{idProduct}==
 
 # Pico im Bootloader (BOOTSEL, RP2040 und RP2350): picotool ohne root
 SUBSYSTEM=="usb", ATTR{idVendor}=="2e8a", ATTR{idProduct}=="0003|000f", MODE="0660", GROUP="plugdev"
+
+# CD-Laufwerk (Apple SuperDrive): fester Name für den CD-Spieler (Meilenstein 4)
+SUBSYSTEM=="block", KERNEL=="sr*", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="1500", SYMLINK+="ferrari-cd"

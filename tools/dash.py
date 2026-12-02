@@ -1,31 +1,25 @@
-"""Testanzeige der Fahrsimulation im Terminal, bis der Fernseher läuft (Meilenstein 5).
+"""Testanzeige im Terminal, bis der Fernseher läuft (Meilenstein 5).
 
     ssh -t ferrari@ferrari.local 'cd ferrari && .venv/bin/python -m tools.dash'
 
-Startet Lenkrad, Pico, Relais, Fahrsimulation mit Motorsound (engine-sim) und Ventilatoren
-im eigenen Prozess, wie der Dienst. Der Dienst muss dafür gestoppt sein
-(systemctl --user stop ferrari). Bedienung nur am Auto: Zündschloss oder
-Ersatzknopf startet, Wippen schalten. Taste q beendet.
+Startet das ganze Auto (ferrari.app.App) im eigenen Prozess, wie der Dienst. Der Dienst muss
+dafür gestoppt sein (systemctl --user stop ferrari).
+
+Tasten ersetzen die Mittelkonsole, solange der Pico nicht verdrahtet ist. Sie erzeugen
+dieselben Ereignisse wie der Pico (siehe keymap()).
 """
 from __future__ import annotations
 
 import argparse
 import curses
 import logging
-import queue
 import time
 from collections import deque
 
 from ferrari import config as config_mod
-from ferrari.__main__ import fans_enabled, update_fans
-from ferrari.devices.pico import Pico
-from ferrari.devices.relay import Relay
-from ferrari.devices.wheel import Wheel
-from ferrari.drive import DRIVING, Drive
-from ferrari.engine import create_engine
-from ferrari.fans import Fans
-from ferrari.persist import DEFAULTS, Store
-from ferrari.sounds import Sounds, init_mixer
+from ferrari import devices as ev
+from ferrari.app import App, matrix_text
+from ferrari.drive import DRIVING
 from tools.monitor import ListHandler, bar
 
 MAX_DT = 0.1
@@ -50,54 +44,84 @@ def big(text: str) -> list[str]:
     return rows
 
 
+def keymap(cfg):
+    """Taste -> Ereignis wie vom Pico (Ersatz für die Mittelkonsole), oder Funktion."""
+    det = cfg.audio.encoder_steps_per_detent
+    return {
+        ord("n"): ev.ButtonPressed("next"), curses.KEY_RIGHT: ev.ButtonPressed("next"),
+        ord("p"): ev.ButtonPressed("prev"), curses.KEY_LEFT: ev.ButtonPressed("prev"),
+        ord("e"): ev.ButtonPressed("eject"),
+        ord("+"): ev.EncoderTurned("music_volume", det),
+        ord("-"): ev.EncoderTurned("music_volume", -det),
+        ord("."): ev.EncoderTurned("effects_volume", det),
+        ord(","): ev.EncoderTurned("effects_volume", -det),
+        ord("i"): "ignition",
+        ord("E"): "seek_end",
+    }
+
+
+HELP = ("n/→ nächster  p/← vorheriger  e auswerfen  E 10 s vor CD-Ende  "
+        "+/- Musik  ./, Effekte  i Zündschloss  q beenden")
+
+
+def matrix_rows(frame: bytes) -> list[str]:
+    """Vorschau der LED-Matrix (Bit 0 = oben)."""
+    return ["".join("█" if c >> y & 1 else "·" for c in frame) for y in range(8)]
+
+
+def fmt_time(s: float) -> str:
+    return f"{int(s) // 60}:{int(s) % 60:02d}"
+
+
 def run(scr, cfg):
     curses.curs_set(0)
     scr.nodelay(True)
+    scr.keypad(True)
     log_lines: deque[str] = deque(maxlen=200)
     root = logging.getLogger()
     root.addHandler(ListHandler(log_lines))
     root.setLevel(logging.INFO)
 
-    store = Store(cfg.persist.path, cfg.persist.save_delay_s,
-                  dict(DEFAULTS, volume=dict(cfg.audio.default_volume)))
-    sink = cfg.audio.sinks["effects"]
-    engine = create_engine(cfg.drive, sink)
-    sounds = Sounds(cfg.sounds, init_mixer(sink))
-    drive = Drive(cfg, store, engine)
-    events: queue.Queue = queue.Queue()
-    fans = Fans(cfg.fans, len(cfg.relay.fans))
-    wheel, pico, relay = Wheel(cfg.wheel, events), Pico(cfg.pico, events), Relay(cfg.relay, events)
-    threads = (wheel, pico, relay)
-    for t in threads:
-        t.start()
+    app = App(cfg)
+    app.start()
+    keys = keymap(cfg)
+    ignition_on = False
+    drive, engine, wheel, pico, relay, fans = (app.drive, app.engine, app.wheel, app.pico,
+                                               app.relay, app.fans)
 
     last = time.monotonic()
     blink = False
     try:
         while True:
             while True:
-                try:
-                    drive.handle(events.get_nowait())
-                except queue.Empty:
+                k = scr.getch()
+                if k == -1:
                     break
+                if k in (ord("q"), 27):
+                    return
+                action = keys.get(k)
+                if action == "ignition":
+                    ignition_on = not ignition_on
+                    app.events.put(ev.SwitchChanged("ignition", ignition_on))
+                elif action == "seek_end":
+                    app.cd.seek_end()
+                elif action is not None:
+                    app.events.put(action)
+            for e in app.pending_events():
+                app.handle(e)
             now = time.monotonic()
             ws = wheel.state
-            dt = min(now - last, MAX_DT)
-            for e in drive.tick(dt, ws):
-                sounds.handle(e)
-            sounds.update(dt, drive.car_state)
-            update_fans(fans, relay, pico, drive, cfg, dt)
+            app.tick(min(now - last, MAX_DT))
             last = now
-            store.tick()
-            if scr.getch() in (ord("q"), 27):
-                break
             blink = int(now * 4) % 2 == 0
 
             rows: list[str] = []
             st = drive.car_state
             dev = (f"Lenkrad {'ok' if wheel.connected else 'GETRENNT'}   "
                    f"Pico {'ok' if pico.configured else '-'}   "
-                   f"Relais {'ok' if relay.connected else '-'}")
+                   f"Relais {'ok' if relay.connected else '-'}   "
+                   f"CD {'ok' if app.cd.state.status != 'absent' else '-'}   "
+                   f"Matrix {'ok' if app.matrix.available else '-'}")
             if hasattr(engine, "stats"):
                 s = engine.stats()
                 audio = engine.audio
@@ -138,7 +162,7 @@ def run(scr, cfg):
             else:
                 rows.append(f"STANDBY  {dev}    Abgewürgt: {drive.stall_count}")
                 rows.append("")
-                rows.append("  Motor aus. Starten mit dem Zündschloss"
+                rows.append("  Motor aus. Starten mit dem Zündschloss (Taste i)"
                             + (f" oder {cfg.wheel.ignition_button}"
                                if cfg.wheel.ignition_button is not None else "") + ".")
                 rows.append(f"  Gas {ws.throttle:4.2f}   Bremse {ws.brake:4.2f}"
@@ -149,11 +173,27 @@ def run(scr, cfg):
             th = cfg.fans.thresholds_kmh
             rows.append(f"  Ventilatoren {' '.join(f'[{bar(s / 3, 3)}]' for s in fans.stages)}"
                         f"  Stufe {','.join(map(str, fans.stages))} (Ziel {fans.target})"
-                        f"   {'frei' if fans_enabled(cfg, pico) else 'AUS (Schalter)'}"
+                        f"   {'frei' if app.fans_enabled() else 'AUS (Schalter)'}"
                         f"   Relais {relay.mask:04X}/{act}")
             rows.append(f"  Schwellen {th[0]:.0f}/{th[1]:.0f}/{th[2]:.0f} km/h,"
                         f" Hysterese {cfg.fans.hysteresis_kmh:.0f}")
-            rows.append("q beenden")
+            rows.append("")
+            cd = app.cd.state
+            leds = app.leds
+            led = ("grün" if leds.get("cd_green") else "") + ("rot" if leds.get("cd_red") else "")
+            if cd.playing:
+                rows.append(f"  CD  Track {cd.track}/{cd.tracks}  {fmt_time(cd.pos_s)} / "
+                            f"{fmt_time(cd.length_s)}   gelesen {cd.read_frac * 100:3.0f} %"
+                            f"   Fehler {cd.errors}   LED {led or 'aus'}")
+            else:
+                names = {"absent": "kein Laufwerk", "empty": "keine CD",
+                         "loading": "CD wird geladen", "ejected": "ausgeworfen"}
+                rows.append(f"  CD  {names.get(cd.status, cd.status)}   LED {led or 'aus'}")
+            rows.append(f"  Lautstärke  Musik {app.store.get('volume', 'music') * 100:3.0f} %"
+                        f"   Effekte {app.store.get('volume', 'effects') * 100:3.0f} %")
+            rows.append(f"  Matrix: {matrix_text(cd) or 'Lauflicht'}")
+            rows += ["  " + r for r in matrix_rows(app.matrix_frame)]
+            rows.append(HELP)
 
             scr.erase()
             h, w = scr.getmaxyx()
@@ -165,13 +205,7 @@ def run(scr, cfg):
             scr.refresh()
             time.sleep(0.02)
     finally:
-        for i in range(len(cfg.relay.fans)):
-            relay.set_fan(i, 0)
-        store.flush()
-        for t in threads:
-            t.stop()
-        sounds.close()
-        engine.close()
+        app.close()
 
 
 def main():

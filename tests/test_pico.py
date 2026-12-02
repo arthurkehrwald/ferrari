@@ -61,11 +61,11 @@ def test_first_snapshot_is_silent_then_events():
     bits[ign] = "1"   # Zündschloss steht beim Start auf "an": darf nichts auslösen
     configure(pico, cfg, "".join(bits))
     drain(q)
-    pico.on_message(protocol.Digital(names.index("play"), True))
-    pico.on_message(protocol.Digital(names.index("play"), False))
+    pico.on_message(protocol.Digital(names.index("next"), True))
+    pico.on_message(protocol.Digital(names.index("next"), False))
     pico.on_message(protocol.Digital(ign, False))
     pico.on_message(protocol.Encoder(0, -4))
-    assert drain(q) == [ButtonPressed("play"), SwitchChanged("ignition", False),
+    assert drain(q) == [ButtonPressed("next"), SwitchChanged("ignition", False),
                         EncoderTurned("music_volume", -4)]
 
 

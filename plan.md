@@ -29,7 +29,7 @@ Ein "Auto" für ein Festival. Es ist eine einfache Konstruktion aus Holz und Alu
 | 12 | Pong-Schieberegler | 2x Schiebepotentiometer | 2 (Analog) | Pong |
 | 13 | Pong-Start/Stop | Taster | 1 | Pong |
 | 14 | Nitro-LED (optional) | LED | 1 (Ausgang) | Zeigt an, dass Nitro bereit ist |
-| | __Summe__ | | __17__ | 16 Eingänge (davon 2 analog), 1 Ausgang |
+| | __Summe__ | | __17__ | 14 Eingänge (davon 2 analog), 3 Ausgänge |
 | 15 | *später:* Strobo-Modus | Schalter, 3 Stellungen | 2 | Aus / An / Strobo |
 | 16 | *später:* Diskokugel | Kippschalter | 1 | An / Aus |
 | | __Summe mit späteren Elementen__ | | __20__ | |
@@ -45,7 +45,7 @@ Pinverteilung (Details in docs/pins.md, maßgeblich ist config.yaml): Die Mittel
 - __Lautsprecher__: Standard 2.1 System
 - Ein monochromer __Röhrenfernseher__ mit 6 Zoll Bilddiagonale, angeschlossen über einen HDMI-HF-Adapter. Wegen der geringen Größe und des Zeilensprungs: große Schrift, dicke Linien, keine dünnen waagerechten Linien.
 - 10 __LED-Streifen__ mit je 60 einzeln steuerbaren LEDs (WS2812B, 5 V, 1 m) hängen über der Motorhaube im rechten Winkel zur Sitzbank. Je zwei sind Rücken an Rücken verklebt und zeigen dasselbe. Sie leuchten nur rot. Sie werden vom Pi Pico über dessen PIO-Hardware gesteuert, sodass das Auslesen der Mittelkonsole nicht gestört wird. Weil der Pico mit 3,3 V arbeitet, kommt ein Pegelwandler (z.B. 74HCT245, 8 Kanäle) zwischen Pico und Datenleitungen. Die maximale Helligkeit ist in der Konfiguration begrenzt.
-- Eine __LED-Matrix__ mit 64×8 roten Pixeln (zwei MAX7219-Module 4-in-1) am SPI des Pi, über einen Pegelwandler (74AHCT125). Was sie anzeigt, ist noch offen.
+- Eine __LED-Matrix__ mit 64×8 roten Pixeln (zwei verkettete MAX7219-Module 4-in-1) am SPI des Pi, über einen Pegelwandler (74AHCT125). Sie zeigt Künstler und Titel des laufenden Tracks aus dem CD-Text, sonst die Tracknummer. Ohne Musik läuft ein Lauflicht wie beim Auto KITT aus Knight Rider.
 - *Später:* Eine __Nebelmaschine__, als Auspuff getarnt
 - *Später:* Vier __Stroboskope__, zwei vorne in weiß, zwei hinten in rot
 - *Später:* Eine __Diskokugel__, motorisiert und beleuchtet
@@ -257,7 +257,7 @@ Einfache, prozedurale Piep-Effekte wie beim Original.
 1. Fahrsimulation ohne Ton mit Pedal und Lenkrad
 2. Ventilatoren
 3. Fahrtgeräusche
-4. Musik per CD-Laufwerk abspielen und mit Buttons steuern
+4. Musik per CD-Laufwerk abspielen und mit Buttons steuern, Künstler und Titel auf der LED-Matrix
 5. Röhrenfernseher (Fahrmodus, Standby-Video)
 6. LED-Streifen
 7. Pong
@@ -269,8 +269,7 @@ Einfache, prozedurale Piep-Effekte wie beim Original.
 
 ## Offene Fragen
 
-- Führen Vibrationen zu Aussetzern beim CD-Laufwerk? Falls ja, die CD beim Einlegen komplett in den RAM einlesen (Test steht aus).
-- Was zeigt die LED-Matrix, und in welchem Meilenstein kommt sie dazu?
+- Führen Vibrationen zu Lesefehlern beim CD-Laufwerk? Die CD wird ohnehin komplett in den RAM eingelesen (docs/meilenstein4.md), betroffen wäre also nur das Einlesen. Test steht aus.
 - Soll der Nitro-Taster eine LED haben, die anzeigt, dass Nitro verfügbar ist? Ein Pin ist dafür reserviert.
 - Was für Stroboskope kommen zum Einsatz und wie werden sie gesteuert? LED-Stroboskope lassen sich oft farblich einstellen und es gibt welche mit integriertem Mikrofon, die zwischen Strobo und konstanter Beleuchtung umgeschaltet werden können. Allerdings mit einer Infrarot-Fernbedienung. Muss ich die Fernbedienung mit einer Infrarot-LED imitieren oder gibt es eine bessere Alternative?
 - Was für eine Nebelmaschine und wie wird sie gesteuert? (Aufheizzeit, heiße Düse, Rauchmelder im Zelt beachten)

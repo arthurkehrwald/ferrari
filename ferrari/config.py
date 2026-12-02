@@ -206,6 +206,52 @@ class SoundConfig:
     party_horn_volume: float
 
 
+CD_LED_OUTPUTS = ("cd_green", "cd_red")
+
+
+@dataclass
+class CdConfig:
+    """CD-Spieler (Meilenstein 4)."""
+    device: str
+    poll_s: float             # so oft wird nach einer neuen CD gefragt
+    load_timeout_s: float     # Einziehen + Anlaufen + TOC, danach unbrauchbar
+    read_frames: int          # Sektoren pro Lesevorgang (75 = 1 s Audio)
+    read_retries: int
+    audio_latency: float      # s, Puffer von pw-play
+    prev_restart_s: float     # "Vorheriger Track" springt erst an den Anfang des Tracks
+    eject_blink_s: float      # so lange blinkt Rot nach dem Auswerfen
+    blink_hz: float
+    stop_after_read: bool     # Motor anhalten, sobald die CD im RAM ist
+
+
+@dataclass
+class ScannerConfig:
+    """Lauflicht der Matrix ohne Musik (wie KITT aus Knight Rider)."""
+    width_px: int
+    tail_px: int
+    speed_px_s: float
+    end_pause_s: float
+
+
+@dataclass
+class MatrixConfig:
+    """LED-Matrix 64x8 aus verketteten MAX7219 (Meilenstein 4)."""
+    spi_port: int
+    spi_device: int
+    cascaded: int             # Anzahl MAX7219 (8x8-Blöcke)
+    rotate: int               # 0..3, Drehung um je 90°
+    block_orientation: int    # 0, 90, -90, 180: Ausrichtung der 8x8-Blöcke
+    reverse_order: bool       # Reihenfolge der Blöcke umkehren
+    brightness: float         # 0..1
+    scroll_px_s: float
+    scroll_pause_s: float
+    scanner: ScannerConfig
+
+    @property
+    def width(self) -> int:
+        return self.cascaded * 8
+
+
 @dataclass
 class Config:
     persist: PersistConfig
@@ -216,6 +262,8 @@ class Config:
     drive: DriveConfig
     fans: FanConfig
     sounds: SoundConfig
+    cd: CdConfig
+    matrix: MatrixConfig
     source: Path | None = field(default=None, compare=False)
 
 
@@ -438,10 +486,59 @@ def _parse(raw: dict) -> Config:
         party_horn_volume=r.num(s, "party_horn_volume", "sounds", lo=0, hi=1),
     )
 
+    cd = _parse_cd(r, r.get(raw, "cd", "", dict) or {})
+    for name in CD_LED_OUTPUTS:
+        if name not in pico.outputs:
+            r.err("pico.outputs", f"{name} fehlt (Status-LED des CD-Laufwerks)")
+    matrix = _parse_matrix(r, r.get(raw, "matrix", "", dict) or {})
+
     if r.errors:
         raise ConfigError(r.errors)
     return Config(persist=persist, wheel=wheel, pico=pico, relay=relay, audio=audio,
-                  drive=drive, fans=fans_cfg, sounds=sounds)
+                  drive=drive, fans=fans_cfg, sounds=sounds, cd=cd, matrix=matrix)
+
+
+def _parse_cd(r: _Reader, s: dict) -> CdConfig:
+    P = "cd"
+    return CdConfig(
+        device=r.get(s, "device", P, str),
+        poll_s=r.num(s, "poll_s", P, lo=0.05, hi=5),
+        load_timeout_s=r.num(s, "load_timeout_s", P, lo=1, hi=120),
+        read_frames=r.num(s, "read_frames", P, int, lo=1, hi=75),
+        read_retries=r.num(s, "read_retries", P, int, lo=0, hi=10),
+        audio_latency=r.num(s, "audio_latency", P, lo=0.01, hi=1),
+        prev_restart_s=r.num(s, "prev_restart_s", P, lo=0, hi=30),
+        eject_blink_s=r.num(s, "eject_blink_s", P, lo=0, hi=60),
+        blink_hz=r.num(s, "blink_hz", P, lo=0.1, hi=20),
+        stop_after_read=r.get(s, "stop_after_read", P, bool, default=True),
+    )
+
+
+def _parse_matrix(r: _Reader, s: dict) -> MatrixConfig:
+    P = "matrix"
+    spi = r.get(s, "spi", P, dict) or {}
+    sc = r.get(s, "scanner", P, dict) or {}
+    ps = f"{P}.scanner"
+    m = MatrixConfig(
+        spi_port=r.num(spi, "port", f"{P}.spi", int, lo=0, hi=6),
+        spi_device=r.num(spi, "device", f"{P}.spi", int, lo=0, hi=3),
+        cascaded=r.num(s, "cascaded", P, int, lo=1, hi=32),
+        rotate=r.num(s, "rotate", P, int, lo=0, hi=3),
+        block_orientation=r.num(s, "block_orientation", P, int),
+        reverse_order=r.get(s, "reverse_order", P, bool, default=False),
+        brightness=r.num(s, "brightness", P, lo=0, hi=1),
+        scroll_px_s=r.num(s, "scroll_px_s", P, lo=1, hi=500),
+        scroll_pause_s=r.num(s, "scroll_pause_s", P, lo=0, hi=30),
+        scanner=ScannerConfig(
+            width_px=r.num(sc, "width_px", ps, int, lo=1, hi=32),
+            tail_px=r.num(sc, "tail_px", ps, int, lo=0, hi=64),
+            speed_px_s=r.num(sc, "speed_px_s", ps, lo=1, hi=1000),
+            end_pause_s=r.num(sc, "end_pause_s", ps, lo=0, hi=5),
+        ),
+    )
+    if m.block_orientation is not None and m.block_orientation not in (0, 90, -90, 180):
+        r.err(f"{P}.block_orientation", "erlaubt sind 0, 90, -90, 180")
+    return m
 
 
 def _repo_path(p: str | None) -> Path | None:

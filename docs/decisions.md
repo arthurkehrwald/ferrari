@@ -1,13 +1,18 @@
 # Technische Entscheidungen
 
-Was in den Meilensteinen 0 bis 3 entschieden wurde, warum, und was daraus für die weiteren Meilensteine
+Was in den Meilensteinen 0 bis 4 entschieden wurde, warum, und was daraus für die weiteren Meilensteine
 folgt. Pins: [pins.md](pins.md), Protokoll: [protocol.md](protocol.md).
 
 ## Aufbau der Software
 
 ```
 ferrari/            Python-Paket, Start mit  python -m ferrari
-  __main__.py       Hauptschleife (50 Hz): Ereignisse verarbeiten, Drive takten, Watchdog melden
+  __main__.py       Takt (50 Hz), Signale, Watchdog
+  app.py            App: das ganze Auto (Geräte, Lautstärken, Drive, Ton, Ventilatoren, CD,
+                    LEDs, Matrix), genutzt vom Dienst und von tools/dash.py
+  cdplayer.py       CD-Spieler: CD in den RAM lesen, über pw-play spielen, Zustand, LEDs
+  marquee.py        Text für die LED-Matrix (CP437-Schrift, Lauftext)
+  scanner.py        Lauflicht der LED-Matrix (wie KITT)
   sim.py            Steuerlogik ums Auto (Kupplung, Schalten, Anlassen, Warnungen),
                     python -m ferrari.sim zum Abstimmen
   engine.py         engine-sim: Skript aus config.yaml, Zustand, Audio-Thread (pw-play)
@@ -19,7 +24,8 @@ ferrari/            Python-Paket, Start mit  python -m ferrari
   protocol.py       Kodieren und Dekodieren der Zeilen zu Pico und Pro Micro, Relaismasken
   audio.py          Lautstärke der virtuellen Sinks über pactl
   sdnotify.py       sd_notify für den systemd-Watchdog, ohne Abhängigkeit
-  devices/          Lenkrad (hidraw), Pico und Pro Micro (seriell), je ein Thread
+  devices/          Lenkrad (hidraw), Pico und Pro Micro (seriell), CD-Laufwerk (ioctl),
+                    LED-Matrix (SPI), je ein Thread
 engine-sim/         Submodul: Fork von engine-sim (Branch headless-linux), Build mit
                     tools/build_engine.sh
 sounds/             Samples, Herkunft in sounds/CREDITS.md (Partytröte noch Platzhalter)
@@ -453,6 +459,65 @@ und `sounds` in `config.yaml`.
   Danach `resume()`. Der Zustand bleibt exakt erhalten.
 - **M10 (Nitro):** engine-sim kennt keinen Leistungsfaktor. Dafür im Fork
   `es_set_boost(force)` ergänzen (zusätzliche Antriebskraft wie die Bremse).
+
+## CD-Spieler und LED-Matrix (Meilenstein 4)
+
+Plan, Messungen und Testergebnisse: [meilenstein4.md](meilenstein4.md). Parameter: `cd`,
+`matrix` und `pico.outputs` in `config.yaml`.
+
+### Laufwerk
+
+- **Eigener Leser statt mpv oder cdparanoia:** `fcntl.ioctl` und `SG_IO` aus Python, keine
+  Pakete, kein root (Gruppe `cdrom`). Das Gerät muss mit `O_RDWR` geöffnet werden, sonst lehnt
+  der Kernel den Aufweckbefehl ab.
+- **Aufweckbefehl** `EA 00 00 00 00 00 01`: Das SuperDrive nimmt ohne ihn keine CD an, und nach
+  jedem Anstecken braucht es ihn neu. Der Player sendet ihn bei jedem Verbinden.
+- **Die CD kommt komplett in den RAM** (höchstens etwa 850 MB). Die Wiedergabe beginnt mit dem
+  ersten gelesenen Block, gelesen wird ab der Abspielposition voraus. Vibrationen können nur
+  das Einlesen stören, nicht die Wiedergabe. Danach hält `CDROMSTOP` den Motor an.
+- **Geschwindigkeit lässt sich nicht begrenzen** (`SET CD SPEED` und `SET STREAMING` werden
+  ignoriert). Das Laufwerk ist aber leise genug.
+- **Auswerfen:** erst entsperren, dann auswerfen. Beides scheitert mit `EBUSY`, solange ein
+  anderer Prozess das Gerät offen hat (kurz nach dem Einlegen, vermutlich udev). Der Player
+  wiederholt bis zu 5 s. Ein Auswurf blockiert bis zu 5 s.
+- **Vom Einlegen bis zum Ton etwa 8 s** (Einziehen und Anlaufen). Die LED wird schon beim
+  Einziehen rot.
+- **CD-Text** per `READ TOC` Format 5: mit CD-Text 0,4 s, ohne 6,4 s. Deshalb erst, wenn 20 s
+  Audio vorausgelesen sind. Gekaufte CDs haben meist keinen, eigene Playlists werden mit
+  CD-Text gebrannt (Anleitung in meilenstein4.md).
+- **Unlesbare Stellen** werden Stille, ganz unlesbare Tracks übersprungen, eine ganz unlesbare
+  CD ausgeworfen. Daten-CDs und DVDs werden sofort ausgeworfen.
+- **Nach dem Auswerfen** wird eine CD erst angenommen, wenn das Laufwerk einmal „leer“ gemeldet
+  hat. Sonst könnte ein veralteter Status die ausgeworfene CD gleich wieder laden.
+- `/dev/ferrari-cd` per udev-Regel, ohne Regel nimmt der Player `/dev/sr0`.
+
+### Bedienung und Anzeige
+
+- Nächster Track auf dem letzten Track wirft aus (Ende der CD). Vorheriger Track springt nach
+  mehr als 3 s im Track an dessen Anfang, sonst einen Track zurück.
+- Status-LED: grün ohne CD, rot mit CD, nach dem Auswerfen 5 s rot blinkend. Zwei
+  Pico-Ausgänge `cd_green` (GP0) und `cd_red` (GP3), auf den Pins von Play und Stopp, die
+  gestrichen sind. Die App setzt sie nur bei Änderungen.
+- LED-Matrix: Interpret und Titel aus dem CD-Text, ohne CD-Text „Track n“, ohne Musik ein
+  Lauflicht. Schrift ist CP437 aus luma (Umlaute, ß, viele Akzente), was fehlt, wird ohne
+  Akzent geschrieben. Der MAX7219 hat keine Graustufen, darum verblasst der Schweif des
+  Lauflichts räumlich (niedriger, zuletzt lückenhaft).
+- Matrix über `luma.led_matrix` in einem eigenen Thread, gesendet nur bei Änderungen. Ohne
+  SPI oder luma fällt sie weg (eine Warnung). `dtparam=spi=on` setzt `setup.sh`.
+
+### App und Testanzeige
+
+- `ferrari/app.py` enthält alles, was vorher in der Hauptschleife stand. `__main__.py` und
+  `tools/dash.py` nutzen dieselbe App, `dash.py` hat keine eigene Kopie der Logik mehr.
+- `tools/dash.py` hat Tasten als Ersatz für die Mittelkonsole: `n`/`p`/`e` für die CD,
+  `+`/`-` und `.`/`,` für die Lautstärken, `i` für das Zündschloss, `E` springt 10 s vor das
+  CD-Ende. Sie erzeugen dieselben Ereignisse wie der Pico.
+
+### Für die nächsten Meilensteine
+
+- **M5 (Fernseher):** `App.tick` aus der pygame-Schleife aufrufen, `pending_events()` ohne
+  Timeout. Die Tasten der Testanzeige lassen sich als pygame-Tastaturereignisse übernehmen.
+- **M8 (Truthahn):** Der 8-Bit-Loop läuft nur bei `app.cd.state.playing == False`.
 
 ## Offene Punkte aus Meilenstein 0
 

@@ -17,7 +17,8 @@ def parse(raw):
 
 def test_default_config_is_valid():
     cfg = config.load()
-    assert cfg.pico.buttons["play"] == 0
+    assert cfg.pico.buttons["next"] == 1
+    assert cfg.pico.outputs["cd_green"] == 0 and cfg.pico.outputs["cd_red"] == 3
     assert cfg.pico.encoders["music_volume"] == (11, 12)
     assert cfg.relay.keep_mask == 1 << cfg.relay.tv
 
@@ -38,7 +39,7 @@ def errors(raw):
 
 
 def test_duplicate_pin(raw):
-    raw["pico"]["buttons"]["nitro"] = "GP0"
+    raw["pico"]["buttons"]["nitro"] = "GP1"
     assert any("schon belegt" in e for e in errors(raw))
 
 
@@ -49,7 +50,7 @@ def test_adc_pin(raw):
 
 
 def test_invalid_pin(raw):
-    raw["pico"]["buttons"]["play"] = "GP25"
+    raw["pico"]["buttons"]["next"] = "GP25"
     assert any("kein nutzbarer Pin" in e for e in errors(raw))
 
 
@@ -162,3 +163,19 @@ def test_fans_unknown_switch(raw):
 def test_fans_switch_optional(raw):
     raw["fans"]["switch"] = None
     assert parse(raw).fans.switch is None
+
+
+def test_cd_and_matrix_defaults():
+    cfg = config.load()
+    assert cfg.cd.read_frames == 75 and cfg.cd.stop_after_read
+    assert cfg.matrix.width == 64
+
+
+def test_cd_leds_required(raw):
+    del raw["pico"]["outputs"]["cd_red"]
+    assert any("cd_red fehlt" in e for e in errors(raw))
+
+
+def test_matrix_block_orientation(raw):
+    raw["matrix"]["block_orientation"] = 45
+    assert any("matrix.block_orientation" in e for e in errors(raw))

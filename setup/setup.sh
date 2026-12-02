@@ -48,6 +48,8 @@ $MARK_BEGIN
 dtoverlay=rpi-dacpro
 # Hardware-Watchdog des SoC
 dtparam=watchdog=on
+# SPI0 für die LED-Matrix (MAX7219, Meilenstein 4)
+dtparam=spi=on
 $MARK_END
 EOF
 
@@ -126,5 +128,7 @@ echo "Danach prüfen:"
 echo "  aplay -l                      # DAC Pro muss auftauchen"
 echo "  wpctl status                  # PipeWire sieht den DAC"
 echo "  ps -eLo cls,rtprio,comm | grep data-loop   # FF = Echtzeit"
-echo "  ls -l /dev/ferrari-*          # Lenkrad, Pico, Pro Micro"
+echo "  ls -l /dev/ferrari-*          # Lenkrad, Pico, Pro Micro, CD-Laufwerk"
+echo "  ls /dev/spidev0.0             # SPI für die LED-Matrix"
+echo "  .venv/bin/python -m ferrari.devices.cdrom   # CD-Laufwerk, TOC, CD-Text"
 echo "  .venv/bin/python -m tools.monitor   # alle Eingänge live"

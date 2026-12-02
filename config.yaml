@@ -82,10 +82,8 @@ pico:
 
   # Taster: Ereignis beim Drücken. Alle Eingänge schalten gegen GND (interner Pull-up).
   buttons:
-    play: GP0
     next: GP1
     prev: GP2
-    stop: GP3
     eject: GP4
     nitro: GP5
     turkey: GP6
@@ -105,7 +103,11 @@ pico:
   analog:
     pong_left: GP26
     pong_right: GP27
+  # Ausgänge (über Vorwiderstand an GND). Status-LED des CD-Laufwerks: zwei LEDs oder eine
+  # RGB-LED mit gemeinsamer Kathode (Blau offen)
   outputs:
+    cd_green: GP0
+    cd_red: GP3
     nitro_led: GP28
   leds:
     # Datenleitungen über den 74HCT245. Je zwei Streifen parallel (Rücken an Rücken),
@@ -160,3 +162,34 @@ audio:
   default_volume:
     music: 0.5
     effects: 0.5
+
+# CD-Spieler (Meilenstein 4, docs/meilenstein4.md). Die CD wird komplett in den RAM gelesen
+# und von dort gespielt. LEDs: pico.outputs cd_green und cd_red.
+cd:
+  device: /dev/ferrari-cd     # udev-Regel, sonst /dev/sr0
+  poll_s: 0.5                 # so oft wird nach einer neuen CD gefragt
+  load_timeout_s: 20          # Einziehen + Anlaufen + TOC (gemessen ~8 s), danach unbrauchbar
+  read_frames: 75             # Sektoren pro Lesevorgang (75 = 1 s Audio)
+  read_retries: 3             # danach Sektor für Sektor, Unlesbares wird Stille
+  audio_latency: 0.1          # s, Puffer von pw-play
+  prev_restart_s: 3.0         # "Vorheriger Track" springt erst an den Anfang des Tracks
+  eject_blink_s: 5.0          # so lange blinkt Rot nach dem Auswerfen
+  blink_hz: 2.0
+  stop_after_read: true       # Motor anhalten, sobald die CD im RAM ist
+
+# LED-Matrix 64x8: zwei verkettete MAX7219-Module 4-in-1 am SPI0 des Pi (Meilenstein 4).
+# Zeigt Interpret und Titel aus dem CD-Text, ohne CD-Text "Track n", ohne Musik ein Lauflicht.
+matrix:
+  spi: {port: 0, device: 0}   # /dev/spidev0.0 (MOSI GPIO 10, SCLK GPIO 11, CE0 GPIO 8)
+  cascaded: 8                 # 8x8-Blöcke insgesamt
+  rotate: 0
+  block_orientation: -90      # typisch für 4-in-1-Module, beim ersten Test prüfen
+  reverse_order: false        # true, wenn die Blöcke in falscher Reihenfolge erscheinen
+  brightness: 0.2             # 0..1
+  scroll_px_s: 20             # Lauftext
+  scroll_pause_s: 1.5         # Pause am Anfang jedes Durchlaufs
+  scanner:                    # Lauflicht wie KITT aus Knight Rider
+    width_px: 4               # heller Kopf
+    tail_px: 16               # Schweif, wird nach hinten niedriger und lückenhaft
+    speed_px_s: 50
+    end_pause_s: 0.1          # kurzes Verweilen an den Enden

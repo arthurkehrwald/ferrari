@@ -11,10 +11,10 @@ zwischen Pin und GND anschließen, ohne externe Widerstände.
 
 | Pin | Element | Typ |
 |---|---|---|
-| GP0 | Play/Pause | Taster |
+| GP0 | Status-LED CD grün | Ausgang (Vorwiderstand) |
 | GP1 | Nächster Track | Taster |
 | GP2 | Vorheriger Track | Taster |
-| GP3 | Stopp | Taster |
+| GP3 | Status-LED CD rot | Ausgang (Vorwiderstand) |
 | GP4 | Auswerfen | Taster |
 | GP5 | Nitro | Taster |
 | GP6 | Truthahn-Kicker | Taster |
@@ -31,8 +31,11 @@ zwischen Pin und GND anschließen, ohne externe Widerstände.
 | GP27 | Pong rechts | Schiebepoti (Schleifer) |
 | GP28 | Nitro-LED (optional) | Ausgang |
 
-Bilanz: 26 nutzbare GPIOs, davon 14 Digitaleingänge (17 mit den späteren), 2 analoge
-Eingänge, 1 Ausgang und 5 LED-Leitungen. GP9 bleibt frei (früher Alt-Sound, gestrichen).
+Bilanz: 26 nutzbare GPIOs, davon 12 Digitaleingänge (15 mit den späteren), 2 analoge
+Eingänge, 3 Ausgänge und 5 LED-Leitungen. GP9 bleibt frei (früher Alt-Sound, gestrichen).
+Play/Pause und Stopp sind seit Meilenstein 4 gestrichen, ihre Pins GP0 und GP3 treiben jetzt
+die Status-LED des CD-Laufwerks (zwei LEDs oder eine RGB-LED mit gemeinsamer Kathode, je
+mit Vorwiderstand gegen GND, z.B. 330 Ω wie bei der Nitro-LED, siehe parts.md).
 
 Einschränkungen:
 - **ADC nur an GP26 – GP28.** GP29 ist auf dem Board intern belegt (Spannungsmessung).
