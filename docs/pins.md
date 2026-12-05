@@ -142,5 +142,9 @@ Pegelwandler, versorgt mit 5 V:
   Ausgängen (Pins 3, 6, 8).
 - Beim Booten liegen undefinierte Pegel an. Das ist harmlos: Der MAX7219 startet dunkel und
   zeigt erst nach der Initialisierung etwas an.
-- Günstige Module haben oft MAX7219-Klone. Bei Fehlern den SPI-Takt senken (z.B. 1 MHz).
+- Günstige Module haben oft MAX7219-Klone. Der SPI-Takt steht in `matrix.spi.speed_hz`
+  (Standard 1 MHz, luma allein nähme 8 MHz). Bei falschen Pixeln weiter senken (500000).
   Manche Chargen haben gedreht oder gespiegelt eingelötete Matrizen, das gleicht die Software aus.
+- Bitfehler können die Helligkeit einzelner Module verstellen. Die Software schreibt deshalb
+  die Konfigurationsregister mit jedem Bild und jede Sekunde neu. Bleiben Fehler trotz
+  niedrigem Takt, liegt es an der Hardware: GND, Versorgung, Reflexionen auf CLK.

@@ -169,6 +169,7 @@ def test_cd_and_matrix_defaults():
     cfg = config.load()
     assert cfg.cd.read_frames == 75 and cfg.cd.stop_after_read
     assert cfg.matrix.width == 64
+    assert cfg.matrix.spi_speed_hz == 1_000_000
 
 
 def test_cd_leds_required(raw):
@@ -179,3 +180,8 @@ def test_cd_leds_required(raw):
 def test_matrix_block_orientation(raw):
     raw["matrix"]["block_orientation"] = 45
     assert any("matrix.block_orientation" in e for e in errors(raw))
+
+
+def test_matrix_spi_speed(raw):
+    raw["matrix"]["spi"]["speed_hz"] = 3_000_000
+    assert any("matrix.spi.speed_hz" in e for e in errors(raw))

@@ -1,9 +1,14 @@
 """LED-Matrix 64x8 aus verketteten MAX7219 am SPI des Pi (Meilenstein 4).
 
 Ein eigener Thread überträgt das jeweils neueste Bild, damit SPI die Hauptschleife nie
-blockiert. Gesendet wird nur bei Änderungen. Der MAX7219 meldet nichts zurück: Ob wirklich
+blockiert. Gesendet wird bei Änderungen und zum Auffrischen. Der MAX7219 meldet nichts zurück: Ob wirklich
 eine Matrix dranhängt, merkt die Software nicht. Fehlt SPI (/dev/spidev*) oder luma,
 wird einmal gewarnt und die Anzeige fällt weg.
+
+Ein Bitfehler auf der Leitung kann in einem Konfigurationsregister landen (Helligkeit,
+Scan-Limit, Decode-Mode, Shutdown) und bliebe dort bis zum Neustart: Ein Modul wäre dann
+heller, dunkler oder zeigt Unsinn. Deshalb gehen diese Register mit jedem Bild raus, und
+Register und Bild werden mindestens einmal pro Sekunde neu gesendet.
 
 Ein Bild ist bytes mit einer Spalte pro Byte, Bit 0 oben (siehe ferrari/marquee.py).
 """
@@ -11,10 +16,13 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 
 from ..config import MatrixConfig
 
 log = logging.getLogger("ferrari.matrix")
+
+REFRESH_S = 1.0     # Konfigurationsregister spätestens nach dieser Zeit erneut senden
 
 
 def to_rows(frame: bytes, width: int) -> bytes:
@@ -51,11 +59,21 @@ class Matrix(threading.Thread):
         from luma.core.interface.serial import noop, spi
         from luma.led_matrix.device import max7219
         c = self.cfg
-        serial = spi(port=c.spi_port, device=c.spi_device, gpio=noop())
+        serial = spi(port=c.spi_port, device=c.spi_device, gpio=noop(),
+                     bus_speed_hz=c.spi_speed_hz)
         dev = max7219(serial, cascaded=c.cascaded, block_orientation=c.block_orientation,
                       rotate=c.rotate, blocks_arranged_in_reverse_order=c.reverse_order)
         dev.contrast(round(c.brightness * 255))
         return dev
+
+    def _configure(self, dev):
+        """Alle Konfigurationsregister neu schreiben (wie luma beim Öffnen)."""
+        k, n = dev._const, dev.cascaded
+        dev.data([k.SCANLIMIT, 7] * n)
+        dev.data([k.DECODEMODE, 0] * n)
+        dev.data([k.DISPLAYTEST, 0] * n)
+        dev.contrast(round(self.cfg.brightness * 255))
+        dev.show()
 
     def run(self):
         try:
@@ -67,20 +85,26 @@ class Matrix(threading.Thread):
         self.available = True
         log.info("LED-Matrix bereit (%d Blöcke)", self.cfg.cascaded)
         w = self.cfg.width
+        last = time.monotonic()
         try:
             while True:
                 with self._cv:
                     while not self._quit and self._frame == self._sent:
-                        self._cv.wait()
+                        left = REFRESH_S - (time.monotonic() - last)
+                        if left <= 0:
+                            break
+                        self._cv.wait(left)
                     if self._quit:
                         break
                     frame = self._frame
-                img = Image.frombytes("1", (w, 8), to_rows(frame, w))
                 try:
-                    dev.display(img)
+                    self._configure(dev)
+                    if frame is not None:
+                        dev.display(Image.frombytes("1", (w, 8), to_rows(frame, w)))
                 except OSError as e:
                     log.warning("LED-Matrix: %s", e)
                 self._sent = frame
+                last = time.monotonic()
         finally:
             try:
                 dev.clear()     # der MAX7219 hält sein Bild sonst

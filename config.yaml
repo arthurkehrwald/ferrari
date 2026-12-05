@@ -180,7 +180,10 @@ cd:
 # LED-Matrix 64x8: zwei verkettete MAX7219-Module 4-in-1 am SPI0 des Pi (Meilenstein 4).
 # Zeigt Interpret und Titel aus dem CD-Text, ohne CD-Text "Track n", ohne Musik ein Lauflicht.
 matrix:
-  spi: {port: 0, device: 0}   # /dev/spidev0.0 (MOSI GPIO 10, SCLK GPIO 11, CE0 GPIO 8)
+  spi:                        # /dev/spidev0.0 (MOSI GPIO 10, SCLK GPIO 11, CE0 GPIO 8)
+    port: 0
+    device: 0
+    speed_hz: 1000000         # 500000, 1/2/4/8 MHz. Bei falschen Pixeln senken
   cascaded: 8                 # 8x8-Blöcke insgesamt
   rotate: 0
   block_orientation: -90      # typisch für 4-in-1-Module, beim ersten Test prüfen

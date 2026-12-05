@@ -238,6 +238,7 @@ class MatrixConfig:
     """LED-Matrix 64x8 aus verketteten MAX7219 (Meilenstein 4)."""
     spi_port: int
     spi_device: int
+    spi_speed_hz: int         # SPI-Takt, luma erlaubt nur bestimmte Werte
     cascaded: int             # Anzahl MAX7219 (8x8-Blöcke)
     rotate: int               # 0..3, Drehung um je 90°
     block_orientation: int    # 0, 90, -90, 180: Ausrichtung der 8x8-Blöcke
@@ -514,6 +515,10 @@ def _parse_cd(r: _Reader, s: dict) -> CdConfig:
     )
 
 
+# Takte, die luma.core.interface.serial.spi annimmt (bis 10 MHz, mehr kann der MAX7219 nicht)
+SPI_SPEEDS = (500_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000)
+
+
 def _parse_matrix(r: _Reader, s: dict) -> MatrixConfig:
     P = "matrix"
     spi = r.get(s, "spi", P, dict) or {}
@@ -522,6 +527,7 @@ def _parse_matrix(r: _Reader, s: dict) -> MatrixConfig:
     m = MatrixConfig(
         spi_port=r.num(spi, "port", f"{P}.spi", int, lo=0, hi=6),
         spi_device=r.num(spi, "device", f"{P}.spi", int, lo=0, hi=3),
+        spi_speed_hz=r.num(spi, "speed_hz", f"{P}.spi", int, default=1_000_000),
         cascaded=r.num(s, "cascaded", P, int, lo=1, hi=32),
         rotate=r.num(s, "rotate", P, int, lo=0, hi=3),
         block_orientation=r.num(s, "block_orientation", P, int),
@@ -536,6 +542,8 @@ def _parse_matrix(r: _Reader, s: dict) -> MatrixConfig:
             end_pause_s=r.num(sc, "end_pause_s", ps, lo=0, hi=5),
         ),
     )
+    if m.spi_speed_hz is not None and m.spi_speed_hz not in SPI_SPEEDS:
+        r.err(f"{P}.spi.speed_hz", "erlaubt sind " + ", ".join(map(str, SPI_SPEEDS)))
     if m.block_orientation is not None and m.block_orientation not in (0, 90, -90, 180):
         r.err(f"{P}.block_orientation", "erlaubt sind 0, 90, -90, 180")
     return m
