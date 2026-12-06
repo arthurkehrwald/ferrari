@@ -275,7 +275,8 @@ class DashboardConfig:
     arrow: Path               # Pfeil nach unten, nach oben wird er gedreht
     tunnel: TunnelConfig
     high_speed_image: Path
-    high_speed_kmh: tuple[float, float]   # Überblendung von .. bis
+    normal_out_kmh: tuple[float, float]   # normale Anzeige ausblenden von .. bis
+    high_speed_kmh: tuple[float, float]   # Hochgeschwindigkeits-Anzeige einblenden von .. bis
     memento_text: str
     memento_kmh: tuple[float, float]
     memento_speed_mm_s: float
@@ -678,13 +679,15 @@ def _parse_tv(r: _Reader, s: dict) -> TvConfig:
         arrow=path(img, "arrow", pi),
         tunnel=tunnel,
         high_speed_image=path(hs, "image", f"{pd}.high_speed"),
-        high_speed_kmh=_numbers(r, hs, "fade_kmh", f"{pd}.high_speed", 2, lo=0, hi=1000),
+        normal_out_kmh=_numbers(r, hs, "normal_out_kmh", f"{pd}.high_speed", 2, lo=0, hi=1000),
+        high_speed_kmh=_numbers(r, hs, "fade_in_kmh", f"{pd}.high_speed", 2, lo=0, hi=1000),
         memento_text=r.get(mm, "text", pm, str),
         memento_kmh=_numbers(r, mm, "fade_kmh", pm, 2, lo=0, hi=1000),
         memento_speed_mm_s=r.num(mm, "speed_mm_s", pm, lo=0, hi=1000),
         memento_alpha=_numbers(r, mm, "alpha", pm, 2, lo=0, hi=1),
     )
-    _rising(r, dash.high_speed_kmh, f"{pd}.high_speed.fade_kmh")
+    _rising(r, dash.normal_out_kmh, f"{pd}.high_speed.normal_out_kmh")
+    _rising(r, dash.high_speed_kmh, f"{pd}.high_speed.fade_in_kmh")
     _rising(r, dash.memento_kmh, f"{pm}.fade_kmh")
 
     st = r.get(s, "stall", P, dict) or {}

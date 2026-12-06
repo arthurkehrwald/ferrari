@@ -230,7 +230,8 @@ tv:
                                 # (gegen den Uhrzeigersinn beim Rechtslenken, negativ = andersrum)
     high_speed:                 # Überblendung zur Hochgeschwindigkeits-Anzeige
       image: images/skull-mono.png
-      fade_kmh: [200, 250]
+      normal_out_kmh: [200, 225]  # normale Anzeige ausblenden (bei 225 ganz weg)
+      fade_in_kmh: [225, 250]     # Totenkopf einblenden (überlappt die Spannen, sieht man beides)
     memento_mori:               # Lauftext hinter dem Bild
       text: "MEMENTO MORI • "
       fade_kmh: [250, 280]

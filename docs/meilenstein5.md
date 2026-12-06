@@ -271,8 +271,9 @@ statt „2/3 der Bildbreite“.
   sich in die Kurve legt. Geneigte Rechtecke werden als vier Trapeze gezeichnet. So entsteht der Eindruck einer Kurve. Der Lenkwert wird geglättet.
 
 **Hochgeschwindigkeit** (Schwellen konfigurierbar):
-- Zwischen 200 und 250 km/h blendet erst die normale Anzeige (mit Tunnel und Warnungen) fast
-  ganz aus (erste 60 % der Spanne), dann die Hochgeschwindigkeits-Anzeige ein (ab 45 %): `skull-mono.png` bildschirmfüllend ohne Verzerrung, oben
+- Zwischen 200 und 225 km/h blendet die normale Anzeige (mit Tunnel und Warnungen) ganz aus
+  (`high_speed.normal_out_kmh`), danach zwischen 225 und 250 km/h die
+  Hochgeschwindigkeits-Anzeige ein (`high_speed.fade_in_kmh`): `skull-mono.png` bildschirmfüllend ohne Verzerrung, oben
   mittig die Geschwindigkeit klein. Die Geschwindigkeit liegt **hinter dem Totenkopf** und vor
   MEMENTO MORI (Reihenfolge von hinten: Text, Geschwindigkeit, Totenkopf).
 - Zwischen 250 und 280 km/h wird hinter dem Bild „MEMENTO MORI •“ eingeblendet: Noto Serif,

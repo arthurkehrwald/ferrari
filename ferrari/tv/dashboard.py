@@ -4,8 +4,8 @@ die Hochgeschwindigkeits-Anzeige (Totenkopf, MEMENTO MORI).
 Layout: layout.py (aus der Referenzgrafik). Reihenfolge der Ebenen von hinten nach vorn:
 - normal: Tunnel, dann Anzeigen oder (bei Warnung, blinkend) Pfeil und Text
 - Hochgeschwindigkeit: MEMENTO MORI, Geschwindigkeit klein, Totenkopf
-Zwischen high_speed.fade_kmh wird überblendet: erst die normale Anzeige fast ganz aus, dann der
-Totenkopf ein (kurze Überlappung, NORMAL_OUT und HIGH_IN).
+Überblendung: Zwischen high_speed.normal_out_kmh blendet die normale Anzeige aus, zwischen
+high_speed.fade_in_kmh die Hochgeschwindigkeits-Anzeige ein.
 """
 from __future__ import annotations
 
@@ -23,8 +23,6 @@ from .tunnel import Tunnel
 
 GEAR_LABELS = "N123456789"
 BLACK = (0, 0, 0)
-NORMAL_OUT = (0.0, 0.6)     # Anteil der Überblendung, in dem die normale Anzeige ausblendet
-HIGH_IN = (0.45, 1.0)       # ... und die Hochgeschwindigkeits-Anzeige einblendet
 
 
 @dataclass(frozen=True)
@@ -80,9 +78,8 @@ class Dashboard:
         self.scroll_mm += self.cfg.memento_speed_mm_s * dt
 
     def draw(self, surf: pygame.Surface, view: DriveView, now: float):
-        a = ramp(view.speed_kmh, *self.cfg.high_speed_kmh)
-        normal = 1 - ramp(a, *NORMAL_OUT)
-        high = ramp(a, *HIGH_IN)
+        normal = 1 - ramp(view.speed_kmh, *self.cfg.normal_out_kmh)
+        high = ramp(view.speed_kmh, *self.cfg.high_speed_kmh)
         surf.fill(BLACK)
         if normal > 0:
             self._draw_normal(surf, view, now)
