@@ -1,9 +1,9 @@
-"""Testanzeige im Terminal, bis der Fernseher läuft (Meilenstein 5).
+"""Testanzeige im Terminal, mit allen Werten, die der Fernseher nicht zeigt.
 
-    ssh -t ferrari@ferrari.local 'cd ferrari && .venv/bin/python -m tools.dash'
+    ssh -t ferrari@ferrari.local 'cd ferrari && .venv/bin/python -m tools.dash [--no-tv]'
 
-Startet das ganze Auto (ferrari.app.App) im eigenen Prozess, wie der Dienst. Der Dienst muss
-dafür gestoppt sein (systemctl --user stop ferrari).
+Startet das ganze Auto (ferrari.app.App) im eigenen Prozess, wie der Dienst, auch mit Bild
+auf dem Fernseher. Der Dienst muss dafür gestoppt sein (systemctl --user stop ferrari).
 
 Tasten ersetzen die Mittelkonsole, solange der Pico nicht verdrahtet ist. Sie erzeugen
 dieselben Ereignisse wie der Pico (siehe keymap()).
@@ -73,7 +73,7 @@ def fmt_time(s: float) -> str:
     return f"{int(s) // 60}:{int(s) % 60:02d}"
 
 
-def run(scr, cfg):
+def run(scr, cfg, use_tv=True):
     curses.curs_set(0)
     scr.nodelay(True)
     scr.keypad(True)
@@ -82,7 +82,11 @@ def run(scr, cfg):
     root.addHandler(ListHandler(log_lines))
     root.setLevel(logging.INFO)
 
-    app = App(cfg)
+    display = None
+    if use_tv:
+        from ferrari.tv.display import open_display
+        display = open_display(cfg.tv)
+    app = App(cfg, display)
     app.start()
     keys = keymap(cfg)
     ignition_on = False
@@ -113,6 +117,13 @@ def run(scr, cfg):
             ws = wheel.state
             app.tick(min(now - last, MAX_DT))
             last = now
+            if display is not None:
+                import pygame
+                for e in pygame.event.get():
+                    if e.type == pygame.KEYDOWN and e.unicode:
+                        app.key(e.unicode)
+                app.draw()
+                pygame.display.flip()           # wartet mit VSync auf den Bildwechsel
             blink = int(now * 4) % 2 == 0
 
             rows: list[str] = []
@@ -191,6 +202,8 @@ def run(scr, cfg):
                 rows.append(f"  CD  {names.get(cd.status, cd.status)}   LED {led or 'aus'}")
             rows.append(f"  Lautstärke  Musik {app.store.get('volume', 'music') * 100:3.0f} %"
                         f"   Effekte {app.store.get('volume', 'effects') * 100:3.0f} %")
+            rows.append(f"  Fernseher: {app.tv.status()}   Zeichnen {app.draw_ms:4.1f} ms"
+                        if app.tv is not None else "  Fernseher: aus")
             rows.append(f"  Matrix: {matrix_text(cd) or 'Lauflicht'}")
             rows += ["  " + r for r in matrix_rows(app.matrix_frame)]
             rows.append(HELP)
@@ -203,7 +216,8 @@ def run(scr, cfg):
             for y, line in enumerate(rows[: h - 1]):
                 scr.addnstr(y, 0, line, w - 1)
             scr.refresh()
-            time.sleep(0.02)
+            if display is None:
+                time.sleep(0.02)
     finally:
         app.close()
 
@@ -211,9 +225,10 @@ def run(scr, cfg):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=config_mod.DEFAULT_PATH)
+    ap.add_argument("--no-tv", action="store_true", help="ohne Bild auf dem Fernseher")
     args = ap.parse_args()
     cfg = config_mod.load(args.config)
-    curses.wrapper(run, cfg)
+    curses.wrapper(run, cfg, not args.no_tv)
 
 
 if __name__ == "__main__":

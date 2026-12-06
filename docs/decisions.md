@@ -26,12 +26,15 @@ ferrari/            Python-Paket, Start mit  python -m ferrari
   sdnotify.py       sd_notify für den systemd-Watchdog, ohne Abhängigkeit
   devices/          Lenkrad (hidraw), Pico und Pro Micro (seriell), CD-Laufwerk (ioctl),
                     LED-Matrix (SPI), je ein Thread
+  blink.py          gemeinsamer Blinktakt (Fernseher, später LED-Streifen)
+  tv/               Fernseher: Anzeige, Fahranzeige, Programm, Videos, Testbild, Vorschau
 engine-sim/         Submodul: Fork von engine-sim (Branch headless-linux), Build mit
                     tools/build_engine.sh
 sounds/             Samples, Herkunft in sounds/CREDITS.md (Partytröte noch Platzhalter)
 firmware/pico/      MicroPython
 firmware/relay/     Arduino (C++)
-tools/              monitor.py, dash.py, flash_pico.sh, flash_relay.sh, deploy.sh
+tools/              monitor.py, dash.py, tv_video.py, flash_pico.sh, flash_relay.sh, deploy.sh
+fonts/              Schriften für den Fernseher, Lizenzen in fonts/CREDITS.md
 tests/              pytest, läuft auf PC und Pi
 ```
 
@@ -515,9 +518,62 @@ Plan, Messungen und Testergebnisse: [meilenstein4.md](meilenstein4.md). Paramete
 
 ### Für die nächsten Meilensteine
 
-- **M5 (Fernseher):** `App.tick` aus der pygame-Schleife aufrufen, `pending_events()` ohne
-  Timeout. Die Tasten der Testanzeige lassen sich als pygame-Tastaturereignisse übernehmen.
+- ~~**M5 (Fernseher):** `App.tick` aus der pygame-Schleife aufrufen, `pending_events()` ohne
+  Timeout. Die Tasten der Testanzeige lassen sich als pygame-Tastaturereignisse übernehmen.~~
+  Erledigt.
 - **M8 (Truthahn):** Der 8-Bit-Loop läuft nur bei `app.cd.state.playing == False`.
+
+## Fernseher (Meilenstein 5)
+
+Plan, Messungen und Testergebnisse: [meilenstein5.md](meilenstein5.md). Parameter: `tv` in
+`config.yaml`, das Programm in `/var/lib/ferrari/tv/tv.yaml` (außerhalb des Repos, weil
+`deploy.sh` mit `--delete` synchronisiert).
+
+### Bild
+
+- **pygame auf KMSDRM** im echten Modus 720×576@50 (`FULLSCREEN` ohne `SCALED`, sonst bleibt
+  der Desktop-Modus 1280×720@60). Braucht `libegl1` und `libgles2`. `SDL_RENDER_VSYNC=1`
+  setzt der Code: `flip()` wartet auf den Bildwechsel und gibt den 50-Hz-Takt vor.
+- **Renderer opengles2** (`SDL_FRAMEBUFFER_ACCELERATION`, setzt der Code). Mit SDLs erster
+  Wahl „opengl“ läuft alles fehlerfrei und mit 50 fps, aber das Bild bleibt schwarz.
+- **Alles wird in mm auf dem Glas gezeichnet.** `tv.visible_px` und `tv.visible_mm` beschreiben
+  die sichtbare Fläche (Overscan) und ergeben getrennte Maßstäbe für x und y (PAL-Pixel sind
+  nicht quadratisch). Die Referenzgrafik (120×100 mm) wird mit einem einheitlichen Faktor
+  eingepasst. Einmessen mit `python -m ferrari.tv.testcard`.
+- **Zeichnen in Software**, 0,3 bis 1 ms pro Bild, bis 10 ms bei 265 km/h. SVGs rastert
+  `rsvg-convert` passend zur Größe. Beim Start wird alles einmal gezeichnet (`Tv.prepare`),
+  sonst gibt es beim ersten Erreichen einer Stufe Hänger bis 137 ms.
+- **Ohne Fernseher läuft das Auto weiter.** Fehlt die Anzeige, gibt es keinen `Tv`. Ein kaputtes
+  `tv.yaml` ergibt eine Warnung und den Bildschirmschoner.
+
+### Videos
+
+- **Dekodieren mit PyAV in Software** (in einem Thread, 30 bis 48 % eines Kerns bei SD). Der
+  HEVC-Hardwaredecoder des Pi 5 ist nur über das ffmpeg von Raspberry Pi erreichbar, nicht über
+  PyAV. HEVC bleibt trotzdem das Format, weil die Dateien klein sind (WLAN etwa 0,4 MB/s).
+- **`tools/tv_video.py`** wandelt am PC um: Ausschnitt oder Balken, Bildrate, Graustufen (als
+  yuv420p, weil HEVC 4:0:0 nur im Rext-Profil geht), ohne Ton, Anfang und Ende abschneiden,
+  libx265. Es gibt den Eintrag für `tv.yaml` aus, schreibt ihn aber nicht.
+- **Programm:** Tag = (Tage seit 1970-01-01) mod N + 1. Die Tage müssen 1..N lückenlos sein.
+  Laufend ist der Punkt mit dem letzten Start ≤ jetzt, bis N Tage zurück. Prüfen mit
+  `python -m ferrari.tv.check`.
+- **Nach einer Fahrt** geht es über das Störbild an derselben Stelle im Video weiter. Videos,
+  die sich nicht öffnen lassen, werden übersprungen. Geht keins, kommt der Bildschirmschoner.
+
+### Für die nächsten Meilensteine
+
+- **M6 (LEDs):** `ferrari/blink.py` mit `tv.blink_hz`, damit Streifen und Fernseher im selben
+  Takt blinken.
+- **Mini-Spiele:** Szenen in `Tv` ergänzen, `Screen` (mm-Koordinaten) und `Assets` nutzen.
+
+## Offene Punkte aus Meilenstein 5
+
+- **Einmessen am Fernseher** (`visible_px`, `visible_mm`, Linienstärken), bisher geschätzt.
+- **Probefahrt** mit echten Pedalen: Tunnel, Warnungen, Abwürgen, Hinweis im Standby.
+- **HDMI-Hotplug** nicht getestet (Fernseher-Relais aus und an während des Betriebs).
+- **RTC-Batterie** einbauen, sonst stimmt das Programm ohne Netz nicht. Die App protokolliert
+  die Uhrzeit beim Start.
+- **Echtes Programm und Videos** statt des Testprogramms auf dem Pi.
 
 ## Offene Punkte aus Meilenstein 0
 

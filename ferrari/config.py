@@ -102,6 +102,7 @@ class DriveConfig:
     limiter_hold_s: float
     idle_timeout_s: float
     skid: SkidConfig
+    hint_steer: float = 0.15  # Lenkänderung, die im Standby den Hinweis auslöst (M5)
 
     def kmh_per_1000rpm(self, gear: int) -> float:
         """Geschwindigkeit bei 1000 U/min im Gang 1..n."""
@@ -254,6 +255,60 @@ class MatrixConfig:
 
 
 @dataclass
+class TunnelConfig:
+    start_mm: float           # Abstand vom Rand, an dem die Rechtecke erscheinen
+    count: int
+    rate: float               # Durchläufe pro Sekunde bei 100 km/h
+    line_mm: tuple[float, float]  # Linienstärke innen .. außen
+    grey: tuple[float, float]     # Helligkeit innen .. außen
+    steer_mm: float           # Verschiebung des innersten Rechtecks bei vollem Einschlag
+
+
+@dataclass
+class DashboardConfig:
+    rpm_segments: int
+    gear_dim: float           # Helligkeit der nicht eingelegten Gänge
+    fan_images: list[Path]    # Stufe 0..3
+    rpm_on: Path
+    rpm_off: Path
+    arrow: Path               # Pfeil nach unten, nach oben wird er gedreht
+    tunnel: TunnelConfig
+    high_speed_image: Path
+    high_speed_kmh: tuple[float, float]   # Überblendung von .. bis
+    memento_text: str
+    memento_kmh: tuple[float, float]
+    memento_speed_mm_s: float
+    memento_alpha: tuple[float, float]    # Deckkraft oben .. unten
+
+
+@dataclass
+class StandbyTvConfig:
+    static_s: float           # Störbild
+    card_s: float             # "Es folgt" / "Das war"
+    screensaver_image: Path | None   # None: Text als Platzhalter
+    screensaver_height_mm: float
+    screensaver_speed_mm_s: float
+
+
+@dataclass
+class TvConfig:
+    """Röhrenfernseher (Meilenstein 5)."""
+    mode: tuple[int, int]                     # HDMI-Modus in Pixeln
+    visible_px: tuple[int, int, int, int]     # x, y, b, h: sichtbarer Bereich
+    visible_mm: tuple[float, float]           # seine Größe auf dem Glas
+    blink_hz: float
+    program: Path                             # tv.yaml (Videos und Programm)
+    font_mono: Path
+    font_serif: Path
+    dashboard: DashboardConfig
+    stall_show_s: float
+    confetti_s: float
+    hint_text: str
+    hint_s: float
+    standby: StandbyTvConfig
+
+
+@dataclass
 class Config:
     persist: PersistConfig
     wheel: WheelConfig
@@ -265,6 +320,7 @@ class Config:
     sounds: SoundConfig
     cd: CdConfig
     matrix: MatrixConfig
+    tv: TvConfig
     source: Path | None = field(default=None, compare=False)
 
 
@@ -492,11 +548,12 @@ def _parse(raw: dict) -> Config:
         if name not in pico.outputs:
             r.err("pico.outputs", f"{name} fehlt (Status-LED des CD-Laufwerks)")
     matrix = _parse_matrix(r, r.get(raw, "matrix", "", dict) or {})
+    tv = _parse_tv(r, r.get(raw, "tv", "", dict) or {})
 
     if r.errors:
         raise ConfigError(r.errors)
     return Config(persist=persist, wheel=wheel, pico=pico, relay=relay, audio=audio,
-                  drive=drive, fans=fans_cfg, sounds=sounds, cd=cd, matrix=matrix)
+                  drive=drive, fans=fans_cfg, sounds=sounds, cd=cd, matrix=matrix, tv=tv)
 
 
 def _parse_cd(r: _Reader, s: dict) -> CdConfig:
@@ -547,6 +604,114 @@ def _parse_matrix(r: _Reader, s: dict) -> MatrixConfig:
     if m.block_orientation is not None and m.block_orientation not in (0, 90, -90, 180):
         r.err(f"{P}.block_orientation", "erlaubt sind 0, 90, -90, 180")
     return m
+
+
+def _numbers(r: _Reader, d, key, path, n, typ=float, lo=None, hi=None, default=_MISSING):
+    """Liste aus genau n Zahlen, z. B. [720, 576]."""
+    v = r.get(d, key, path, list, default)
+    p = f"{path}.{key}"
+    if v is None:
+        return None
+    ok = len(v) == n and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                             and (typ is float or isinstance(x, int)) for x in v)
+    if not ok:
+        r.err(p, f"erwartet {n} {'ganze ' if typ is int else ''}Zahlen, ist {v!r}")
+        return None
+    if any(lo is not None and x < lo or hi is not None and x > hi for x in v):
+        r.err(p, f"{v} liegt nicht in [{lo}, {hi}]")
+    return tuple(typ(x) for x in v)
+
+
+def _rising(r: _Reader, v, path):
+    if v is not None and not v[0] < v[1]:
+        r.err(path, "erster Wert muss kleiner als der zweite sein")
+
+
+def _parse_tv(r: _Reader, s: dict) -> TvConfig:
+    P = "tv"
+
+    def path(d, key, p, default=_MISSING):
+        v = r.get(d, key, p, None, default)
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            r.err(f"{p}.{key}", f"erwartet einen Dateipfad, ist {v!r}")
+            return None
+        return _repo_path(v)
+
+    mode = _numbers(r, s, "mode", P, 2, int, lo=64, hi=4096)
+    vis = _numbers(r, s, "visible_px", P, 4, int, lo=0, hi=4096)
+    if mode and vis and (vis[2] < 64 or vis[3] < 64 or vis[0] + vis[2] > mode[0]
+                         or vis[1] + vis[3] > mode[1]):
+        r.err(f"{P}.visible_px", f"{list(vis)} passt nicht in den Modus {list(mode)}")
+    fonts = r.get(s, "fonts", P, dict) or {}
+
+    d = r.get(s, "dashboard", P, dict) or {}
+    pd = f"{P}.dashboard"
+    img = r.get(d, "images", pd, dict) or {}
+    pi = f"{pd}.images"
+    fans = r.get(img, "fans", pi, list) or []
+    if len(fans) != 4 or not all(isinstance(f, str) for f in fans):
+        r.err(f"{pi}.fans", "erwartet vier Dateipfade (Stufe 0 bis 3)")
+        fans = []
+    t = r.get(d, "tunnel", pd, dict) or {}
+    pt = f"{pd}.tunnel"
+    tunnel = TunnelConfig(
+        start_mm=r.num(t, "start_mm", pt, lo=1, hi=100),
+        count=r.num(t, "count", pt, int, lo=1, hi=20),
+        rate=r.num(t, "rate", pt, lo=0, hi=20),
+        line_mm=_numbers(r, t, "line_mm", pt, 2, lo=0.2, hi=10),
+        grey=_numbers(r, t, "grey", pt, 2, lo=0, hi=1),
+        steer_mm=r.num(t, "steer_mm", pt, lo=0, hi=60),
+    )
+    hs = r.get(d, "high_speed", pd, dict) or {}
+    mm = r.get(d, "memento_mori", pd, dict) or {}
+    pm = f"{pd}.memento_mori"
+    dash = DashboardConfig(
+        rpm_segments=r.num(d, "rpm_segments", pd, int, lo=1, hi=40),
+        gear_dim=r.num(d, "gear_dim", pd, lo=0, hi=1),
+        fan_images=[_repo_path(f) for f in fans],
+        rpm_on=path(img, "rpm_on", pi),
+        rpm_off=path(img, "rpm_off", pi),
+        arrow=path(img, "arrow", pi),
+        tunnel=tunnel,
+        high_speed_image=path(hs, "image", f"{pd}.high_speed"),
+        high_speed_kmh=_numbers(r, hs, "fade_kmh", f"{pd}.high_speed", 2, lo=0, hi=1000),
+        memento_text=r.get(mm, "text", pm, str),
+        memento_kmh=_numbers(r, mm, "fade_kmh", pm, 2, lo=0, hi=1000),
+        memento_speed_mm_s=r.num(mm, "speed_mm_s", pm, lo=0, hi=1000),
+        memento_alpha=_numbers(r, mm, "alpha", pm, 2, lo=0, hi=1),
+    )
+    _rising(r, dash.high_speed_kmh, f"{pd}.high_speed.fade_kmh")
+    _rising(r, dash.memento_kmh, f"{pm}.fade_kmh")
+
+    st = r.get(s, "stall", P, dict) or {}
+    hint = r.get(s, "hint", P, dict) or {}
+    sb = r.get(s, "standby", P, dict) or {}
+    ps = f"{P}.standby"
+    ss = r.get(sb, "screensaver", ps, dict) or {}
+    pss = f"{ps}.screensaver"
+    return TvConfig(
+        mode=mode,
+        visible_px=vis,
+        visible_mm=_numbers(r, s, "visible_mm", P, 2, lo=10, hi=2000),
+        blink_hz=r.num(s, "blink_hz", P, lo=0.2, hi=20),
+        program=Path(r.get(s, "program", P, str) or "."),
+        font_mono=path(fonts, "mono", f"{P}.fonts"),
+        font_serif=path(fonts, "serif", f"{P}.fonts"),
+        dashboard=dash,
+        stall_show_s=r.num(st, "show_s", f"{P}.stall", lo=0, hi=60),
+        confetti_s=r.num(st, "confetti_s", f"{P}.stall", lo=0, hi=60),
+        hint_text=r.get(hint, "text", f"{P}.hint", str),
+        hint_s=r.num(hint, "show_s", f"{P}.hint", lo=0, hi=60),
+        standby=StandbyTvConfig(
+            static_s=r.num(sb, "static_s", ps, lo=0, hi=10),
+            card_s=r.num(sb, "card_s", ps, lo=0, hi=30),
+            screensaver_image=path(ss, "image", pss, default=None),
+            screensaver_height_mm=r.num(ss, "height_mm", pss, lo=1, hi=200),
+            screensaver_speed_mm_s=r.num(ss, "speed_mm_s", pss, lo=0, hi=500),
+        ),
+    )
 
 
 def _repo_path(p: str | None) -> Path | None:
@@ -640,6 +805,7 @@ def _parse_drive(r: _Reader, s: dict) -> DriveConfig:
             min_kmh=r.num(sk, "min_kmh", f"{P}.skid", lo=0),
             drift_release=r.num(sk, "drift_release", f"{P}.skid", lo=0, hi=1),
         ),
+        hint_steer=r.num(s, "hint_steer", P, lo=0.01, hi=2, default=0.15),
     )
     if None not in (d.stall_rpm, d.warn_rpm, d.idle_rpm, d.max_rpm):
         if not d.stall_rpm < d.idle_rpm < d.max_rpm:

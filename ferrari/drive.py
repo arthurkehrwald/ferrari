@@ -1,7 +1,7 @@
 """Modi Standby und Fahrt: Zündschloss, Schaltwippen, Leerlauf-Timeout, Abwürgen.
 
 Drive verarbeitet Ereignisse der Geräte (handle) und den Lenkradzustand (tick) und meldet
-seinerseits Ereignisse. Ton (sounds.py) und später der Fernseher (M5) hängen sich daran.
+seinerseits Ereignisse. Ton (sounds.py) und der Fernseher (tv/) hängen sich daran.
 Seit Meilenstein 3 läuft der Motor in engine-sim: Anlassen und Auslaufen sind hörbar, der
 Motor läuft im Standby aus und wird dann angehalten.
 """
@@ -22,7 +22,7 @@ log = logging.getLogger("ferrari.drive")
 STANDBY = "standby"
 DRIVING = "driving"
 
-# Hinweis "Motor mit dem Schlüssel starten" höchstens so oft
+# Hinweis "Motor mit dem Schlüssel starten" (Pedal oder Lenkrad im Standby) höchstens so oft
 PEDAL_HINT_S = 3.0
 
 
@@ -57,8 +57,9 @@ class ShiftRefused:
 
 
 @dataclass(frozen=True)
-class PedalsInStandby:
-    pass
+class ControlsInStandby:
+    """Pedal getreten oder Lenkrad gedreht, obwohl der Motor aus ist (Hinweis auf dem
+    Fernseher: Zündschlüssel drehen)."""
 
 
 class Drive:
@@ -75,6 +76,8 @@ class Drive:
         self._out: list = []
         self._dpad_held: set[str] = set()
         self._pedals_were_pressed = False
+        self._steer_rest: float | None = None   # Lenkeinschlag beim letzten Hinweis
+        self.hint_steer = cfg.drive.hint_steer
         self._hint_cooldown = 0.0
 
     # --- Eingaben -----------------------------------------------------------------------
@@ -114,6 +117,7 @@ class Drive:
     def _stop(self, reason: str):
         self.car.stop()
         self.mode = STANDBY
+        self._steer_rest = None     # Lenkrad gilt in seiner jetzigen Stellung als Ruhe
         self._emit(EngineStopped(reason))
 
     def _emit(self, e):
@@ -140,9 +144,15 @@ class Drive:
         self._hint_cooldown = max(0.0, self._hint_cooldown - dt)
         if self.mode == STANDBY:
             self.car.step(dt, 0.0, 0.0, ws.steer)   # Motor läuft aus, Auto bremst
-            if pedals and not self._pedals_were_pressed and self._hint_cooldown == 0:
+            if self._steer_rest is None:
+                self._steer_rest = ws.steer
+            steered = abs(ws.steer - self._steer_rest) > self.hint_steer
+            if steered:
+                self._steer_rest = ws.steer
+            if (pedals and not self._pedals_were_pressed or steered) \
+                    and self._hint_cooldown == 0:
                 self._hint_cooldown = PEDAL_HINT_S
-                self._emit(PedalsInStandby())
+                self._emit(ControlsInStandby())
         else:
             st = self.car.step(dt, ws.throttle, ws.brake, ws.steer)
             if self.car.start_failed:

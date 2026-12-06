@@ -1,5 +1,4 @@
 # Konfiguration des Ferrari. Pins und Relais-Kanäle: siehe docs/pins.md.
-# Neue Abschnitte (Fahrphysik, Fernseher, ...) kommen mit ihren Meilensteinen dazu.
 
 persist:
   path: /var/lib/ferrari/state.json
@@ -55,6 +54,7 @@ drive:
   max_rpm: 8900             # "HOCHSCHALTEN!"; Runterschalten darüber wird verweigert
   limiter_hold_s: 0.5       # so lange bleibt "HOCHSCHALTEN!" mindestens stehen
   idle_timeout_s: 60        # ohne Pedal so lange, dann Standby
+  hint_steer: 0.15          # Lenkänderung (0..1), die im Standby "Zündschlüssel drehen" zeigt
   # Haftungsverlust: Schwellen, ab denen die Reifen quietschen
   skid:
     steer_rate: 3.0         # Vollausschläge pro Sekunde, bezogen auf 100 km/h
@@ -196,3 +196,54 @@ matrix:
     tail_px: 16               # Schweif, wird nach hinten niedriger und lückenhaft
     speed_px_s: 50
     end_pause_s: 0.1          # kurzes Verweilen an den Enden
+
+# Röhrenfernseher (Meilenstein 5, docs/meilenstein5.md). PAL 576p50 über den HF-Modulator.
+# Gezeichnet wird in mm. Einmessen: python -m ferrari.tv.testcard (Dienst vorher stoppen).
+tv:
+  mode: [720, 576]              # HDMI-Modus (Pixel)
+  visible_px: [26, 0, 680, 576] # x, y, Breite, Höhe des sichtbaren Bereichs (Overscan)
+  visible_mm: [120, 99]         # Größe dieses Bereichs auf dem Glas, mit dem Lineal gemessen
+  blink_hz: 3                   # Warnungen (und in M6 die LED-Streifen)
+  # Videos und Fernsehprogramm, liegt neben den Videos auf der beschreibbaren Partition.
+  # Prüfen mit python -m ferrari.tv.check. Videos umwandeln mit tools/tv_video.py.
+  program: /var/lib/ferrari/tv/tv.yaml
+  fonts:
+    mono: fonts/ShareTechMono-Regular.ttf
+    serif: fonts/NotoSerif-Regular.ttf
+  # Fahranzeige, Layout wie images/fahrtanzeige-referenz.svg (ferrari/tv/layout.py)
+  dashboard:
+    rpm_segments: 14
+    gear_dim: 0.35              # Helligkeit der nicht eingelegten Gänge
+    images:
+      fans: [images/fans-0.svg, images/fans-1.svg, images/fans-2.svg, images/fans-3.svg]
+      rpm_on: images/rpm-rect-fill.svg
+      rpm_off: images/rpm-rect-no-fill.svg
+      arrow: images/downarrow.png   # "RUNTERSCHALTEN!", für "HOCHSCHALTEN!" gedreht
+    tunnel:                     # Rechtecke, die zum Rand hin wandern
+      start_mm: 30              # Abstand vom Rand, an dem sie erscheinen
+      count: 5
+      rate: 1.2                 # Durchläufe pro Sekunde bei 100 km/h
+      line_mm: [1.0, 2.8]       # Linienstärke innen .. außen
+      grey: [0.15, 1.0]         # Helligkeit innen .. außen
+      steer_mm: 20              # Verschiebung des innersten Rechtecks bei vollem Einschlag
+    high_speed:                 # Überblendung zur Hochgeschwindigkeits-Anzeige
+      image: images/skull-mono.png
+      fade_kmh: [200, 250]
+    memento_mori:               # Lauftext hinter dem Bild
+      text: "MEMENTO MORI • "
+      fade_kmh: [250, 280]
+      speed_mm_s: 60
+      alpha: [0.6, 1.0]         # Deckkraft oben .. unten
+  stall:
+    show_s: 4                   # "ABGEWÜRGT!" mit Zähler
+    confetti_s: 5               # bei jedem 10. Mal
+  hint:                         # Pedal oder Lenkrad im Standby
+    text: "ZÜNDSCHLÜSSEL DREHEN"
+    show_s: 3
+  standby:
+    static_s: 0.6               # Störbild zwischen Videos und Programmpunkten
+    card_s: 3.0                 # "Es folgt ..." / "Das war ..."
+    screensaver:                # Sendepause
+      image: null               # Bild (PNG/SVG); null: Text "SENDEPAUSE"
+      height_mm: 22
+      speed_mm_s: 15

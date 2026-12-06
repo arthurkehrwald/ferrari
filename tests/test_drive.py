@@ -6,7 +6,7 @@ from ferrari import config
 from ferrari import devices as dev
 from ferrari.devices.wheel import WheelState, is_pressed
 from ferrari.drive import (DRIVING, STANDBY, Drive, EngineStarted, EngineStopped,
-                           PedalsInStandby, Shifted, ShiftRefused, Stalled)
+                           ControlsInStandby, Shifted, ShiftRefused, Stalled)
 from ferrari.persist import Store
 
 DT = 0.02
@@ -190,13 +190,31 @@ def test_engine_spins_down_and_pauses_in_standby(drive):
 
 def test_pedal_hint_in_standby_is_throttled(drive):
     gas = WheelState(throttle=0.5)
-    assert drive.tick(DT, gas) == [PedalsInStandby()]
+    assert drive.tick(DT, gas) == [ControlsInStandby()]
     assert drive.tick(DT, gas) == []                    # gehalten: kein neuer Hinweis
     drive.tick(DT, IDLE)
     assert drive.tick(DT, gas) == []                    # zu kurz danach
     for _ in range(200):
         drive.tick(DT, IDLE)
-    assert drive.tick(DT, gas) == [PedalsInStandby()]
+    assert drive.tick(DT, gas) == [ControlsInStandby()]
+
+
+def test_steering_in_standby_gives_hint(drive):
+    assert drive.tick(DT, WheelState(steer=0.3)) == []           # erste Stellung = Ruhe
+    assert drive.tick(DT, WheelState(steer=0.4)) == []           # kleine Bewegung
+    assert drive.tick(DT, WheelState(steer=0.5)) == [ControlsInStandby()]
+    for _ in range(200):
+        drive.tick(DT, WheelState(steer=0.5))
+    assert drive.tick(DT, WheelState(steer=0.6)) == []           # neuer Ruhewert 0,5
+    assert drive.tick(DT, WheelState(steer=-0.2)) == [ControlsInStandby()]
+
+
+def test_no_hint_for_wheel_left_turned_after_driving(drive):
+    start(drive)
+    drive.tick(DT, WheelState(steer=0.9))
+    drive.handle(dev.SwitchChanged("ignition", False))           # aus, Lenkrad eingeschlagen
+    assert drive.tick(DT, WheelState(steer=0.9)) == [EngineStopped("ignition")]
+    assert drive.tick(DT, WheelState(steer=0.9)) == []
 
 
 def test_driving_moves_car(drive):

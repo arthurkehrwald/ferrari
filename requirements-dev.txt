@@ -1,2 +1,5 @@
 -r requirements.txt
 pytest
+# Auf dem Pi kommen pygame und numpy aus Debian (python3-pygame, python3-numpy), am PC von pip
+pygame==2.6.1
+numpy

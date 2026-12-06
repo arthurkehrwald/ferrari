@@ -29,7 +29,8 @@ sudo apt-get update
 sudo apt-get -y full-upgrade
 sudo apt-get -y install \
     git acl alsa-utils rsync curl \
-    python3-venv python3-pygame python3-yaml python3-serial \
+    python3-venv python3-pygame python3-yaml python3-serial python3-numpy \
+    libegl1 libgles2 librsvg2-bin \
     pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils \
     picotool cmake ninja-build g++
 
@@ -93,8 +94,10 @@ fi
 
 log "Persistentes Datenverzeichnis"
 # Wird von harden.sh bei Bedarf durch eine eigene Partition ersetzt.
-sudo mkdir -p /var/lib/ferrari
-sudo chown "$USER_NAME": /var/lib/ferrari
+sudo mkdir -p /var/lib/ferrari/tv
+sudo chown "$USER_NAME": /var/lib/ferrari /var/lib/ferrari/tv
+# Videos und Fernsehprogramm (Meilenstein 5): Beispiel, falls noch keins da ist
+[[ -f /var/lib/ferrari/tv/tv.yaml ]] || cp "$REPO/setup/tv.example.yaml" /var/lib/ferrari/tv/tv.yaml
 
 log "systemd-Benutzerdienst installieren (noch nicht aktiviert)"
 # Früher ein Systemdienst; der läuft vor PipeWire los und wird deshalb entfernt.

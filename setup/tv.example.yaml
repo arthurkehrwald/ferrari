@@ -1,0 +1,27 @@
+# Videos und Fernsehprogramm für den Röhrenfernseher (Meilenstein 5, docs/meilenstein5.md).
+# Liegt auf dem Pi in /var/lib/ferrari/tv/tv.yaml neben den Videos (Pfade relativ zu dieser
+# Datei). Videos umwandeln: python -m tools.tv_video (gibt auch die Einträge für videos aus).
+# Prüfen und Programm anzeigen: python -m ferrari.tv.check
+#
+# Uhrzeiten in Anführungszeichen. Tage: Der 1.1.1970 ist Tag 1, danach zählt es reihum bis zum
+# größten vorkommenden Tag-Wert. Ein Programmpunkt ohne day gilt jeden Tag. Lücken in den
+# Tag-Nummern sind ein Fehler.
+
+videos:
+  # - id: kitt                    # optional, nötig für ID-Listen
+  #   file: kitt-intro.mp4
+  #   title: Knight Rider Intro   # Displayname
+  #   author: NBC                 # optional
+  #   tags: [80er, autos]
+  #   source: https://example.org # optional
+
+program:
+  # Ein Programmpunkt hat genau eins von: tags (zufällige Reihenfolge), ids (feste Reihenfolge,
+  # Schleife) oder pause: true (Sendepause mit Bildschirmschoner).
+  - start: "00:00"
+    pause: true
+  # - start: "10:00"
+  #   tags: [autos, 80er]
+  # - start: "20:00"
+  #   day: 2
+  #   ids: [kitt]
