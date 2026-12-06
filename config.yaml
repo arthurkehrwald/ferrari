@@ -226,6 +226,8 @@ tv:
       line_mm: [1.0, 2.8]       # Linienstärke innen .. außen
       grey: [0.15, 1.0]         # Helligkeit innen .. außen
       steer_mm: 20              # Verschiebung des innersten Rechtecks bei vollem Einschlag
+      tilt_deg: -8               # Neigung des innersten Rechtecks bei vollem Einschlag
+                                # (gegen den Uhrzeigersinn beim Rechtslenken, negativ = andersrum)
     high_speed:                 # Überblendung zur Hochgeschwindigkeits-Anzeige
       image: images/skull-mono.png
       fade_kmh: [200, 250]

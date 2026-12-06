@@ -119,6 +119,15 @@ class Dashboard:
             rect = sc.rect(r.x, r.y, r.w, r.h)
             tx, ty = max(2, round(r.line_mm * sc.sx)), max(2, round(r.line_mm * sc.sy))
             c = grey(r.grey)
+            if abs(r.angle_deg) > 0.05:
+                # Geneigt: jede Seite als Trapez zwischen Außen- und Innenkante
+                outer = [(sc.x(x), sc.y(y)) for x, y in r.corners()]
+                inner = [(sc.x(x), sc.y(y))
+                         for x, y in r.corners(max(r.line_mm, 2 / min(sc.sx, sc.sy)))]
+                for i in range(4):
+                    j = (i + 1) % 4
+                    pygame.draw.polygon(surf, c, (outer[i], outer[j], inner[j], inner[i]))
+                continue
             surf.fill(c, (rect.x, rect.y, rect.w, ty))
             surf.fill(c, (rect.x, rect.bottom - ty, rect.w, ty))
             surf.fill(c, (rect.x, rect.y, tx, rect.h))

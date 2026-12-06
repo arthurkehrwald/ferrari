@@ -2,7 +2,7 @@ from ferrari.config import TunnelConfig
 from ferrari.tv.tunnel import Tunnel
 
 CFG = TunnelConfig(start_mm=30, count=5, rate=1.0, line_mm=(1.0, 3.0), grey=(0.2, 1.0),
-                   steer_mm=10)
+                   steer_mm=10, tilt_deg=8)
 
 
 def make():
@@ -80,3 +80,23 @@ def test_steer_moves_outer_rects_too():
         t.update(0.02, 0, 1.0)
     outer = [r for r in t.rects() if 0.5 < r.t < 0.95]
     assert outer and all(r.x - (120 - r.w - r.x) > 0 for r in outer)
+
+
+def test_tilt_with_steering():
+    t = make()
+    assert all(r.angle_deg == 0 for r in t.rects())
+    for _ in range(50):
+        t.update(0.02, 0, 1.0)
+    rs = t.rects()
+    assert all(r.angle_deg > 0 for r in rs if r.t < 0.99)
+    assert rs[0].angle_deg >= rs[-1].angle_deg              # innen stärker
+    assert rs[0].angle_deg <= 8 + 1e-9
+
+
+def test_corners_rotate_counterclockwise():
+    from ferrari.tv.tunnel import TunnelRect
+    r = TunnelRect(0, 0, 20, 10, 1, 1, 0, 90)
+    tl, tr, br, bl = r.corners()
+    # 90° gegen den Uhrzeigersinn: die obere Kante zeigt nach links
+    assert tl[0] < bl[0] and abs(tl[0] - tr[0]) < 1e-9
+    assert r.corners(2)[1] != tr

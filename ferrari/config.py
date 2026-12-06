@@ -262,6 +262,7 @@ class TunnelConfig:
     line_mm: tuple[float, float]  # Linienstärke innen .. außen
     grey: tuple[float, float]     # Helligkeit innen .. außen
     steer_mm: float           # Verschiebung des innersten Rechtecks bei vollem Einschlag
+    tilt_deg: float = 0.0     # Neigung des innersten Rechtecks bei vollem Einschlag
 
 
 @dataclass
@@ -663,6 +664,7 @@ def _parse_tv(r: _Reader, s: dict) -> TvConfig:
         line_mm=_numbers(r, t, "line_mm", pt, 2, lo=0.2, hi=10),
         grey=_numbers(r, t, "grey", pt, 2, lo=0, hi=1),
         steer_mm=r.num(t, "steer_mm", pt, lo=0, hi=60),
+        tilt_deg=r.num(t, "tilt_deg", pt, lo=-45, hi=45, default=0.0),
     )
     hs = r.get(d, "high_speed", pd, dict) or {}
     mm = r.get(d, "memento_mori", pd, dict) or {}

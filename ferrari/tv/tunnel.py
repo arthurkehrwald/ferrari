@@ -5,10 +5,12 @@ Es erscheint start_mm vom Rand (s_min) und wandert nach außen bis knapp über d
 Bewegung ist gleichmäßig in der Tiefe z = 1/s, auf dem Schirm also erst langsam, dann schnell
 wie bei einer Fahrt durch einen Tunnel. Innen dünn und dunkel, außen dick und hell. Lenken
 verschiebt die inneren Rechtecke stärker als die äußeren, aber auch die äußeren deutlich, damit
-der Effekt bei hoher Geschwindigkeit sichtbar bleibt (Wurzel statt linear).
+der Effekt bei hoher Geschwindigkeit sichtbar bleibt (Wurzel statt linear). Genauso neigt es
+die Rechtecke um ihre Mitte, wie eine Kamera, die sich in die Kurve legt.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from ..config import TunnelConfig
@@ -27,6 +29,18 @@ class TunnelRect:
     line_mm: float
     grey: float         # 0..1
     t: float            # 0 innen .. 1 am Rand
+    angle_deg: float = 0.0  # Neigung um die Mitte, positiv = gegen den Uhrzeigersinn
+
+    def corners(self, inset: float = 0.0) -> list[tuple[float, float]]:
+        """Ecken in mm (oben links, oben rechts, unten rechts, unten links), geneigt, optional
+        um inset nach innen versetzt (für die Innenkante der Linie)."""
+        cx, cy = self.x + self.w / 2, self.y + self.h / 2
+        hw, hh = self.w / 2 - inset, self.h / 2 - inset
+        a = math.radians(self.angle_deg)
+        c, s = math.cos(a), math.sin(a)
+        # y zeigt nach unten: gegen den Uhrzeigersinn auf dem Schirm
+        return [(cx + px * c + py * s, cy - px * s + py * c)
+                for px, py in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
 
 
 def _lerp(a: float, b: float, t: float) -> float:
@@ -60,9 +74,10 @@ class Tunnel:
             s = 1 / z
             t = max(0.0, min(1.0, (s - self.s_min) / (1 - self.s_min)))
             w, h = self.w * s, self.h * s
-            dx = self.steer * self.cfg.steer_mm * (1 - t) ** 0.5
+            k = self.steer * (1 - t) ** 0.5
+            dx = k * self.cfg.steer_mm
             g = _lerp(*self.cfg.grey, t) * min(1.0, f / FADE_IN)
             out.append(TunnelRect((self.w - w) / 2 + dx, (self.h - h) / 2, w, h,
-                                  _lerp(*self.cfg.line_mm, t), g, t))
+                                  _lerp(*self.cfg.line_mm, t), g, t, k * self.cfg.tilt_deg))
         out.sort(key=lambda r: r.t)
         return out

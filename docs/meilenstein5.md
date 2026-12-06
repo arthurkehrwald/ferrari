@@ -266,7 +266,9 @@ statt „2/3 der Bildbreite“.
   Referenz). Die inneren überlappen die Anzeige also nur blass.
 - **Lenken** verschiebt die Rechtecke waagerecht, die inneren stärker als die äußeren
   (`tunnel.steer_mm` = 20, Faktor √(1 − t), damit auch die äußeren und schnellen deutlich
-  mitgehen). So entsteht der Eindruck einer Kurve. Der Lenkwert wird geglättet.
+  mitgehen). Außerdem **neigen** sie sich um ihre Mitte (`tunnel.tilt_deg` = 8° für das
+  innerste, gleicher Faktor), beim Rechtslenken gegen den Uhrzeigersinn wie eine Kamera, die
+  sich in die Kurve legt. Geneigte Rechtecke werden als vier Trapeze gezeichnet. So entsteht der Eindruck einer Kurve. Der Lenkwert wird geglättet.
 
 **Hochgeschwindigkeit** (Schwellen konfigurierbar):
 - Zwischen 200 und 250 km/h blendet erst die normale Anzeige (mit Tunnel und Warnungen) fast
