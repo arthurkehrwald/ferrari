@@ -278,7 +278,8 @@ statt „2/3 der Bildbreite“.
   MEMENTO MORI (Reihenfolge von hinten: Text, Geschwindigkeit, Totenkopf).
 - Zwischen 250 und 280 km/h wird hinter dem Bild „MEMENTO MORI •“ eingeblendet: Noto Serif,
   so hoch wie der Bildschirm (wie in der Referenz), zwei Kopien nebeneinander, endlos von rechts
-  nach links.
+  nach links. Beim Erscheinen läuft der Text von rechts herein, mit dem ersten Buchstaben voran
+  (die Laufposition wird zurückgesetzt, solange er unsichtbar ist).
 - **Verlauf:** Deckkraft unten 100 %, oben 60 %, linear dazwischen. Darauf kommt die Einblendung zwischen 250 und 280 km/h. Der Text wird
   beim Start einmal mit Verlauf gerendert und dann nur noch verschoben.
 - Ebenen werden nur gezeichnet, wenn ihre Deckkraft über 0 liegt. Beim Überblenden wird die

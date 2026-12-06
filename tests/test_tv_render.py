@@ -142,3 +142,18 @@ def test_cards_and_static(tv, surf):
     tv.screens.draw_card(surf, False, v)
     tv.screens.draw_card(surf, True, Video(Path("y.mp4"), "Kurz"))
     tv.screens.draw_static(surf)
+
+
+def test_memento_enters_from_right_first_letter_first(tv, cfg):
+    from ferrari.tv.dashboard import DriveView
+    d = tv.dashboard
+    d.update(0.02, DriveView(speed_kmh=100))
+    assert d.scroll_mm == 0
+    d.update(0.5, DriveView(speed_kmh=300))           # 30 mm hereingelaufen
+    s = pygame.Surface(cfg.tv.mode, pygame.SRCALPHA)
+    d._draw_memento(s, 1.0)
+    w = s.get_width()
+    ink = s.get_bounding_rect()
+    assert ink.width > 0 and ink.left > w // 2         # nur rechts, links noch leer
+    d.update(0.02, DriveView(speed_kmh=200))           # unsichtbar: wieder von vorn
+    assert d.scroll_mm == 0

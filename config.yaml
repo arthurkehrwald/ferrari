@@ -236,7 +236,7 @@ tv:
       text: "MEMENTO MORI • "
       fade_kmh: [250, 280]
       speed_mm_s: 60
-      alpha: [0.6, 1.0]         # Deckkraft oben .. unten
+      alpha: [0.3, 1.0]         # Deckkraft oben .. unten
   stall:
     show_s: 4                   # "ABGEWÜRGT!" mit Zähler
     confetti_s: 5               # bei jedem 10. Mal

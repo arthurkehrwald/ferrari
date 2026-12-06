@@ -75,7 +75,10 @@ class Dashboard:
 
     def update(self, dt: float, view: DriveView):
         self.tunnel.update(dt, view.speed_kmh, view.steer)
-        self.scroll_mm += self.cfg.memento_speed_mm_s * dt
+        if ramp(view.speed_kmh, *self.cfg.memento_kmh) > 0:
+            self.scroll_mm += self.cfg.memento_speed_mm_s * dt
+        else:
+            self.scroll_mm = 0.0        # beim nächsten Erscheinen wieder vom Anfang
 
     def draw(self, surf: pygame.Surface, view: DriveView, now: float):
         normal = 1 - ramp(view.speed_kmh, *self.cfg.normal_out_kmh)
@@ -216,7 +219,12 @@ class Dashboard:
         s, y = self.memento_surface()
         w = s.get_width()
         s.set_alpha(round(alpha * 255))
-        x = -((self.scroll_mm * self.screen.sx) % w)      # läuft nach links
+        # Läuft nach links. Die erste Kopie kommt von rechts herein, mit dem ersten Buchstaben
+        # voran, die weiteren folgen ihr. Davor ist nichts.
+        x = surf.get_width() - self.scroll_mm * self.screen.sx
+        if x < -w:
+            x %= w
+            x -= w
         while x < surf.get_width():
             surf.blit(s, (round(x), y))
             x += w

@@ -173,7 +173,7 @@ __Röhrenfernseher__:
 - Zwischen 200 und 250 (konfigurierbar) Überblendung von der üblichen Anzeige (inkl. Warnungen und Rechtecke) zur Hochgeschwindigkeits-Anzeige: erst wird die übliche Anzeige ganz ausgeblendet, dann die Hochgeschwindigkeits-Anzeige eingeblendet (beide Spannen konfigurierbar)
     - Statisches Bild in Vollbild ohne Verzerrung, mit Transparenz, Pfad konfigurierbar
     - Oben mittig die Geschwindigkeitsanzeige in kleinerer Schrift, hinter dem Bild
-- Zwischen 250 und 280 (konfigurierbar) graduelles Einblenden eines kontinuierlich von rechts nach links scrollenden Texts "MEMENTO MORI •" hinter dem ersten Bild und hinter der Geschwindigkeitsanzeige. Es werden zwei Kopien des Textes dargestellt, sodass der linke Rand direkt auf den rechten Rand folgt und der ganze Bildschirm gefüllt ist. Der Text ist unten voll deckend und oben zu 60 % deckend. Font: Noto Serif
+- Zwischen 250 und 280 (konfigurierbar) graduelles Einblenden eines kontinuierlich von rechts nach links scrollenden Texts "MEMENTO MORI •" hinter dem ersten Bild und hinter der Geschwindigkeitsanzeige. Der Text taucht immer mit dem ersten Buchstaben zuerst auf (läuft von rechts herein). Es werden zwei Kopien des Textes dargestellt, sodass der linke Rand direkt auf den rechten Rand folgt und der ganze Bildschirm gefüllt ist. Der Text ist unten voll deckend und oben zu 60 % deckend. Font: Noto Serif
 
 __LED-Streifen__:
 - Lichtimpulse laufen von vorne zum Fahrer hin, ihre Geschwindigkeit hängt von der virtuellen Geschwindigkeit ab.
