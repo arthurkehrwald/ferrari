@@ -132,3 +132,18 @@ def test_load_errors(tmp_path):
 def test_example_file_is_valid():
     c = load(REPO / "setup" / "tv.example.yaml")
     assert c.program[0].pause
+
+
+def test_video_flags(base):
+    from ferrari.tv.catalog import parse
+    raw = {"videos": [{"file": "a.mp4", "title": "A", "tags": ["t"], "es_folgt": False,
+                       "rauschen": False},
+                      {"file": "b.mp4", "title": "B", "tags": ["t"], "das_war": "nein"}],
+           "program": [{"start": "00:00", "tags": ["t"]}]}
+    with pytest.raises(CatalogError) as e:
+        parse(raw, base, check_files=False)
+    assert "videos[1].das_war: erwartet true oder false" in str(e.value)
+    raw["videos"][1]["das_war"] = False
+    a, b = parse(raw, base, check_files=False).videos
+    assert (a.es_folgt, a.das_war, a.rauschen) == (False, True, False)
+    assert (b.es_folgt, b.das_war, b.rauschen) == (True, False, True)

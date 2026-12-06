@@ -14,6 +14,10 @@ videos:
   #   author: NBC                 # optional
   #   tags: [80er, autos]
   #   source: https://example.org # optional
+  #   es_folgt: false             # optional: ohne Karte "Es folgt" davor
+  #   das_war: false              # optional: ohne Karte "Das war" danach
+  #   rauschen: false             # optional: ohne Störbild davor (beim Wechsel von einem
+  #                               # anderen Video; bei neuem Programmpunkt kommt es immer)
 
 program:
   # Ein Programmpunkt hat genau eins von: tags (zufällige Reihenfolge), ids (feste Reihenfolge,

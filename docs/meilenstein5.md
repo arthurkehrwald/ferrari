@@ -218,6 +218,12 @@ Störbild ─► „Es folgt …“ ─► Video ─► „Das war …“ ─►
 - Bei einer Tag-Liste: Alle passenden Videos werden gemischt und nacheinander gespielt. Danach
   wird neu gemischt, ohne dass das zuletzt gespielte gleich wieder als erstes kommt.
 - Bei einer ID-Liste: in der Reihenfolge, als Schleife.
+- **Pro Video abschaltbar** in `tv.yaml`: `es_folgt: false`, `das_war: false`,
+  `rauschen: false` (Störbild vor diesem Video beim Wechsel von einem anderen). Das nächste
+  Video wird deshalb schon vor dem Störbild gewählt. Ohne Karte startet das Video sofort, und
+  bis es sein erstes Bild hat, bleibt das letzte Bild des vorigen stehen. Videos mit allen drei
+  Schaltern aus laufen also nahtlos hintereinander. Beim Wechsel des Programmpunkts, nach einem
+  Fehler und nach dem Fahren kommt das Störbild immer.
 - **Sendepause:** Störbild, dann Bildschirmschoner (Bild prallt mit konstanter Geschwindigkeit
   diagonal an den Rändern des sichtbaren Bereichs ab), bis der nächste Programmpunkt beginnt.
 - **Zurück aus dem Fahrtmodus:** Kurzes Störbild. Ist der Programmpunkt noch derselbe, läuft das

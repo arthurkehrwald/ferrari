@@ -2,6 +2,10 @@
 
     Störbild -> "Es folgt" -> Video -> "Das war" -> Störbild -> "Es folgt" -> ...
 
+Pro Video lassen sich die Karten (es_folgt, das_war) und das Störbild davor (rauschen)
+abschalten. Darum wird das nächste Video schon vor dem Störbild gewählt. Beim Wechsel des
+Programmpunkts, nach Fehlern und nach dem Fahren kommt das Störbild immer.
+
 - Tag-Liste: alle passenden Videos gemischt, danach neu gemischt (nicht dasselbe zweimal
   hintereinander). ID-Liste: in der Reihenfolge, als Schleife.
 - Ein neuer Programmpunkt beginnt sofort (Störbild), auch mitten im Video.
@@ -75,6 +79,7 @@ class Channel:
         self.phase_s = 0.0          # Zeit in der aktuellen Phase
         self._left = 0.0            # Restzeit von Störbild und Karten
         self._then = None           # was nach dem Störbild kommt
+        self._pending: Video | None = None   # schon gewähltes nächstes Video (then="begin")
         self.item: ProgramItem | None = None
         self.slot: Slot | None = None
         self.video: Video | None = None
@@ -97,6 +102,7 @@ class Channel:
     def _switch(self, item: ProgramItem | None):
         self._close_player()
         self.video = None
+        self._pending = None
         self.item = item
         videos = self.catalog.videos_for(item) if item is not None and self.catalog else []
         self.slot = Slot(item, videos, self.rng)
@@ -118,20 +124,49 @@ class Channel:
         self._then = then
         self._set(STATIC, self.cfg.static_s)
 
-    def _next_video(self):
+    def _pick(self) -> Video | None:
         v = self.slot.next() if self.slot else None
         if v is None:
             self._set(SCREENSAVER, RETRY_S if self.slot and self.slot.videos else 0.0)
-            return
+        return v
+
+    def _next_video(self):
+        v = self._pick()
+        if v is not None:
+            self._begin(v)
+
+    def _begin(self, v: Video):
+        """Video v beginnen: mit Karte "Es folgt" oder gleich."""
         self.video = v
         self.position = 0.0
         self.player = self.open_player(v, 0.0)        # puffert schon während der Karte
-        self._set(CARD_NEXT, self.cfg.card_s)
+        if v.es_folgt:
+            self._set(CARD_NEXT, self.cfg.card_s)
+        else:
+            self._set(VIDEO)
+            self.player.start()
+
+    def _advance(self):
+        """Nach einem Video (und seiner Karte): nächstes wählen, Störbild nur wenn gewünscht."""
+        v = self._pick()
+        if v is None:
+            return
+        if v.rauschen:
+            self._pending = v
+            self._static("begin")
+        else:
+            self._begin(v)
 
     def _after_static(self):
         then, self._then = self._then, None
         if then == "next":
             self._next_video()
+        elif then == "begin":
+            v, self._pending = self._pending, None
+            if v is not None:
+                self._begin(v)
+            else:
+                self._next_video()
         elif then == "resume_video":
             self.player = self.open_player(self.video, self.position)
             self.player.start()
@@ -193,11 +228,14 @@ class Channel:
             elif self.player.finished:
                 self._failures = 0
                 self._close_player()
-                self._set(CARD_DONE, self.cfg.card_s)
+                if self.video is not None and self.video.das_war:
+                    self._set(CARD_DONE, self.cfg.card_s)
+                else:
+                    self._advance()
         elif self.phase == CARD_DONE:
             self._left -= dt_s
             if self._left <= EPS:
-                self._static("next")
+                self._advance()
         elif self.phase == SCREENSAVER and self._left > 0:
             self._left -= dt_s          # Wiederholung nach Fehlern
             if self._left <= EPS:
@@ -234,7 +272,7 @@ class Channel:
             self._static("resume_video")
         elif ph in (CARD_NEXT, CARD_DONE) and self.video is not None:
             self._static(ph)
-        elif ph in ("next", "resume_video", SCREENSAVER):
+        elif ph in ("next", "begin", "resume_video", SCREENSAVER):
             self._static(ph)
         else:
             self._static("next" if self.slot and self.slot.videos else SCREENSAVER)

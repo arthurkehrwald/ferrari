@@ -152,6 +152,7 @@ class Tv:
         elif ch.phase == VIDEO:
             self.screens.draw_video(surf, ch.player)
         else:
+            self.screens.forget_video()
             self.screens.screensaver.draw(surf)
         if self._hint_left > 0:
             self.screens.draw_hint(surf)

@@ -159,3 +159,23 @@ def test_memento_enters_from_right_first_letter_first(tv, cfg):
     assert ink.width > 0 and ink.left > w // 2         # nur rechts, links noch leer
     d.update(0.02, DriveView(speed_kmh=200))           # unsichtbar: wieder von vorn
     assert d.scroll_mm == 0
+
+
+def test_video_frame_held_until_next_video_has_one(tv, surf):
+    class P:
+        def __init__(self, f):
+            self.f = f
+
+        def frame(self):
+            return self.f
+    img = pygame.Surface((64, 48), depth=8)
+    img.set_palette([(i, i, i) for i in range(256)])
+    img.fill(200)
+    tv.screens.draw_video(surf, P(img))
+    c = tv.screen.visible.center
+    assert surf.get_at(c)[0] == 200
+    tv.screens.draw_video(surf, P(None))            # neues Video, noch kein Bild
+    assert surf.get_at(c)[0] == 200
+    tv.screens.draw_static(surf)
+    tv.screens.draw_video(surf, P(None))            # nach dem Störbild: schwarz
+    assert surf.get_at(c)[0] == 0

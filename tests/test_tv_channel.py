@@ -40,8 +40,8 @@ class FakePlayer:
         self.closed = True
 
 
-def video(name, tags=("t",), vid=None):
-    return Video(Path(f"/v/{name}.mp4"), name.upper(), None, tags, vid or name)
+def video(name, tags=("t",), vid=None, **flags):
+    return Video(Path(f"/v/{name}.mp4"), name.upper(), None, tags, vid or name, **flags)
 
 
 VIDS = [video("a"), video("b"), video("c")]
@@ -205,3 +205,29 @@ def test_all_broken_falls_back_to_screensaver():
     r = Run(catalog([at_noon(ids=("broken",))], vids))
     r.step(50)
     assert r.ch.phase == SCREENSAVER
+
+
+def test_cards_and_static_can_be_switched_off_per_video():
+    vids = [video("a", es_folgt=False), video("b", das_war=False, rauschen=False),
+            video("c", rauschen=False, es_folgt=False, das_war=False)]
+    r = Run(catalog([at_noon(ids=["a", "b", "c", "a"])], vids))
+    r.until(VIDEO, "A")
+    r.until(VIDEO, "C")
+    r.until(VIDEO, "A")
+    phases = [t for t in r.trace]
+    assert phases[:2] == [(STATIC, None), (VIDEO, "A")]          # A ohne "Es folgt"
+    i = phases.index((VIDEO, "A"))
+    # A: "Das war", B ohne Störbild mit "Es folgt", ohne "Das war", C nahtlos, A mit Störbild
+    assert phases[i:] == [(VIDEO, "A"), (CARD_DONE, "A"), (CARD_NEXT, "B"), (VIDEO, "B"),
+                          (VIDEO, "C"), (STATIC, "C"), (VIDEO, "A")]
+
+
+def test_pause_during_static_keeps_chosen_video():
+    vids = [video("a", es_folgt=False), video("b")]
+    r = Run(catalog([at_noon(ids=["a", "b"])], vids))
+    r.until(CARD_DONE, "A")
+    r.until(STATIC)
+    r.ch.pause()
+    r.ch.resume(r.wall)
+    r.until(CARD_NEXT)
+    assert r.ch.video.title == "B"

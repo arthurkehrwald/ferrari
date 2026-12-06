@@ -90,6 +90,10 @@ class Screens:
         self.screensaver = Screensaver(cfg, screen, assets, rng)
         self._noise: list[pygame.Surface] = []
         self._cards: dict = {}
+        # Letztes Videobild: bleibt stehen, bis das nächste Video sein erstes Bild hat
+        # (nahtloser Wechsel ohne Karte und Störbild)
+        self._held_src: pygame.Surface | None = None
+        self._held: pygame.Surface | None = None
 
     # --- Störbild ---------------------------------------------------------------------------
 
@@ -107,7 +111,12 @@ class Screens:
                 self._noise.append(big)
         return self._noise
 
+    def forget_video(self):
+        """Gehaltenes Videobild verwerfen (nach Karte, Störbild, Bildschirmschoner)."""
+        self._held = self._held_src = None
+
     def draw_static(self, surf: pygame.Surface):
+        self.forget_video()
         surf.blit(self.rng.choice(self.noise()), (0, 0))
 
     # --- Titelkarten ------------------------------------------------------------------------
@@ -151,6 +160,7 @@ class Screens:
         return surf
 
     def draw_card(self, surf: pygame.Surface, done: bool, video: Video | None):
+        self.forget_video()
         if video is None:
             surf.fill(BLACK)
         else:
@@ -161,6 +171,12 @@ class Screens:
     def draw_video(self, surf: pygame.Surface, player):
         surf.fill(BLACK)
         frame = player.frame() if player is not None else None
+        if frame is not None:
+            if frame is not self._held_src:
+                # Kopie, denn das Bild gehört dem Player und verschwindet mit ihm
+                self._held_src, self._held = frame, frame.copy()
+        else:
+            frame = self._held
         if frame is not None:
             surf.blit(frame, frame.get_rect(center=self.screen.visible.center))
 

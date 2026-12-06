@@ -29,7 +29,9 @@ import yaml
 
 log = logging.getLogger("ferrari.tv")
 
-VIDEO_KEYS = {"id", "file", "title", "author", "tags", "source"}
+VIDEO_KEYS = {"id", "file", "title", "author", "tags", "source", "es_folgt", "das_war",
+              "rauschen"}
+FLAG_KEYS = ("es_folgt", "das_war", "rauschen")     # Karten und Störbild, Standard an
 ITEM_KEYS = {"start", "day", "tags", "ids", "pause"}
 
 
@@ -48,6 +50,9 @@ class Video:
     id: str | None = None
     source: str | None = None
     exists: bool = True
+    es_folgt: bool = True           # Karte "Es folgt" vor dem Video
+    das_war: bool = True            # Karte "Das war" nach dem Video
+    rauschen: bool = True           # Störbild vor dem Video (Wechsel von einem anderen Video)
 
 
 @dataclass(frozen=True)
@@ -170,13 +175,20 @@ def parse(raw, base: Path, check_files: bool = True) -> Catalog:
                 if vid in ids:
                     errors.append(f"{p}.id: {vid!r} gibt es schon (videos[{ids[vid]}])")
                 ids[vid] = i
+        flags = {}
+        for k in FLAG_KEYS:
+            f = v.get(k, True)
+            if not isinstance(f, bool):
+                errors.append(f"{p}.{k}: erwartet true oder false")
+                f = True
+            flags[k] = f
         path = Path(file)
         path = path if path.is_absolute() else base / path
         exists = path.is_file() if check_files else True
         if not exists:
             warnings.append(f"{p}.file: {path} fehlt, wird übersprungen")
         videos.append(Video(path, str(title or file), None if author is None else str(author),
-                            tags, vid, v.get("source"), exists))
+                            tags, vid, v.get("source"), exists, **flags))
 
     all_tags = {t for v in videos for t in v.tags}
     existing_tags = {t for v in videos if v.exists for t in v.tags}
