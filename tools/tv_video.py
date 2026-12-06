@@ -1,7 +1,7 @@
 """Videos für den Röhrenfernseher umwandeln (am PC, braucht ffmpeg mit libx265).
 
     python -m tools.tv_video EINGABE... [-o tv/] [--cut-start 5] [--cut-end 12]
-                             [--fit crop|pad] [--fps 25] [--crf 26]
+                             [--fit crop|pad] [--fps 25] [--crf 26] [--repeat 3]
                              [--title "..."] [--author "..."] [--tags a,b] [--id x]
 
 - Ausschnitt: --fit crop (Standard) schneidet mittig auf das Seitenverhältnis des sichtbaren
@@ -10,6 +10,8 @@
   Pi muss nichts skalieren. Seitenverhältnis aus tv.visible_mm.
 - Graustufen, als HEVC Main 4:2:0 mit leeren Farbkanälen: Reines Grau wäre HEVC Rext 4:0:0,
   das der Hardware-Decoder des Pi 5 nicht kann. Ohne Ton.
+- --repeat n: Das (geschnittene) Video n-mal hintereinander in einer Datei. Es wird einmal
+  kodiert und dann ohne neues Kodieren aneinandergehängt (concat).
 - Gibt zu jedem Video einen Eintrag für tv.yaml aus.
 
 Hochladen:  rsync -av tv/ ferrari@ferrari.local:/var/lib/ferrari/tv/
@@ -107,6 +109,19 @@ def command(src: Path, dst: Path, vf: str, start: float, length: float | None,
     return cmd
 
 
+def repeat_list(once: Path, n: int) -> str:
+    """Liste für den concat-Demuxer: once n-mal."""
+    name = str(once.resolve()).replace("'", "'\\''")
+    return f"file '{name}'\n" * n
+
+
+def repeat_command(listfile: Path, dst: Path) -> list[str]:
+    """ffmpeg-Befehl, der die Liste ohne neues Kodieren aneinanderhängt."""
+    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+            "-i", str(listfile), "-c", "copy", "-tag:v", "hvc1", "-movflags", "+faststart",
+            str(dst)]
+
+
 def slug(name: str) -> str:
     s = name.lower()
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
@@ -136,6 +151,8 @@ def main(argv=None) -> int:
     ap.add_argument("--cut-end", type=float, default=0, help="Sekunden am Ende weg")
     ap.add_argument("--fit", choices=["crop", "pad"], default="crop")
     ap.add_argument("--fps", type=float, default=25)
+    ap.add_argument("--repeat", type=int, default=1, metavar="N",
+                    help="Video N-mal hintereinander (nach dem Schneiden)")
     ap.add_argument("--crf", type=int, default=26, help="Qualität, kleiner = besser (26)")
     ap.add_argument("--preset", default="slow")
     ap.add_argument("--size", help="BxH statt tv.visible_px, z.B. 672x536")
@@ -166,6 +183,9 @@ def main(argv=None) -> int:
     if len(args.inputs) > 1 and (args.title or args.id):
         print("--title und --id gehen nur mit einer Eingabe", file=sys.stderr)
         return 2
+    if args.repeat < 1:
+        print("--repeat muss mindestens 1 sein", file=sys.stderr)
+        return 2
     tags = [t.strip() for t in args.tags.split(",") if t.strip()]
     args.out.mkdir(parents=True, exist_ok=True)
     entries = []
@@ -182,15 +202,29 @@ def main(argv=None) -> int:
             return 1
         vf = filters(info["width"], info["height"], info["sar"], out_w, out_h, aspect,
                      args.fit, args.fps)
-        cmd = command(src, dst, vf, args.cut_start, length, args.crf, args.preset)
+        once = dst.with_name(dst.stem + ".einmal.mp4") if args.repeat > 1 else dst
+        listfile = dst.with_name(dst.stem + ".liste.txt")
+        cmd = command(src, once, vf, args.cut_start, length, args.crf, args.preset)
+        rep = f", {args.repeat}x" if args.repeat > 1 else ""
         print(f"{src} ({info['width']}x{info['height']}, "
-              f"{info['duration'] or 0:.1f} s) -> {dst} ({out_w}x{out_h})", file=sys.stderr)
+              f"{info['duration'] or 0:.1f} s) -> {dst} ({out_w}x{out_h}{rep})", file=sys.stderr)
         if args.dry_run:
             print(" ".join(cmd), file=sys.stderr)
+            if args.repeat > 1:
+                print(" ".join(repeat_command(listfile, dst)), file=sys.stderr)
         else:
             r = subprocess.run(cmd)
             if r.returncode:
                 return r.returncode
+            if args.repeat > 1:
+                listfile.write_text(repeat_list(once, args.repeat))
+                try:
+                    r = subprocess.run(repeat_command(listfile, dst))
+                finally:
+                    once.unlink(missing_ok=True)
+                    listfile.unlink(missing_ok=True)
+                if r.returncode:
+                    return r.returncode
         entries.append(yaml_entry(dst.name, args.title or src.stem, args.author, tags,
                                   args.id, args.source))
     print("\n# Für tv.yaml unter videos:")

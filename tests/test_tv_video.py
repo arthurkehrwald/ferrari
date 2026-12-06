@@ -178,3 +178,24 @@ def test_convert_end_to_end(tmp_path):
         assert v.codec_context.name == "hevc" and not c.streams.audio
         assert v.codec_context.profile == "Main"
         assert float(c.duration / av.time_base) == pytest.approx(2.0, abs=0.1)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or subprocess.run(
+    ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout.find(
+    "libx265") < 0, reason="ffmpeg mit libx265 fehlt")
+def test_repeat_end_to_end(tmp_path):
+    src = tmp_path / "it's.mp4"                       # Apostroph in der concat-Liste
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=320x180:rate=25", "-t", "2", str(src)], check=True)
+    out = tmp_path / "out"
+    assert tv_video.main([str(src), "-o", str(out), "--cut-start", "0.5", "--repeat", "3",
+                          "--size", "96x80", "--aspect", "1.2", "--preset", "ultrafast"]) == 0
+    assert [p.name for p in out.iterdir()] == ["it-s.mp4"]        # Zwischendatei weg
+    with av.open(str(out / "it-s.mp4")) as c:
+        assert float(c.duration / av.time_base) == pytest.approx(4.5, abs=0.15)
+        assert sum(1 for _ in c.decode(video=0)) == pytest.approx(3 * 1.5 * 25, abs=3)
+
+
+def test_repeat_rejects_zero(tmp_path):
+    assert tv_video.main(["x.mp4", "--repeat", "0", "-n", "--size", "96x80",
+                          "--aspect", "1.2"]) == 2

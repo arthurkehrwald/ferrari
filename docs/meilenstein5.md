@@ -141,7 +141,7 @@ den Ventilator. Deshalb:
 
 ```
 tools/tv_video.py EINGABE... [-o ORDNER] [--cut-start 5] [--cut-end 12] [--fit crop|pad]
-                  [--fps 25] [--crf 26] [--title "…" --author "…" --tags a,b --id x]
+                  [--fps 25] [--repeat 3] [--crf 26] [--title "…" --author "…" --tags a,b --id x]
 ```
 
 | Schritt | Umsetzung |
@@ -152,6 +152,7 @@ tools/tv_video.py EINGABE... [-o ORDNER] [--cut-start 5] [--cut-end 12] [--fit c
 | Graustufen | `format=gray`, dann `yuv420p`: **HEVC Main mit leeren Farbkanälen.** Reines Grau (`-pix_fmt gray`) würde HEVC Rext 4:0:0, das der Hardware-Decoder nicht kann. Die leeren Farbkanäle kosten praktisch keine Bitrate (im Test war die Datei sogar kleiner). |
 | Ton | entfernt (`-an`) |
 | Anfang/Ende | `--cut-start` / `--cut-end` in Sekunden, Dauer per ffprobe |
+| Wiederholen | `--repeat n`: das geschnittene Video n-mal hintereinander in einer Datei. Einmal kodiert, dann mit dem concat-Demuxer ohne neues Kodieren aneinandergehängt (`-c copy`). Zwischendateien werden gelöscht. |
 | Codec | libx265, `-crf 26`, `-preset slow`, `-tag:v hvc1`, `+faststart` |
 | Ausgabe | `<name>.mp4` (Name aus der Eingabe, ohne Umlaute und Leerzeichen) und dazu ein fertiger Eintrag für `tv.yaml` auf der Konsole (mit `--title` usw. ausgefüllt). In `tv.yaml` wird nicht automatisch geschrieben, damit Kommentare und Reihenfolge erhalten bleiben. `-n` zeigt nur den ffmpeg-Befehl. |
 

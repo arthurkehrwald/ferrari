@@ -111,7 +111,9 @@ def test_memento_gradient(tv):
     rows = a.max(axis=0)
     ink = np.nonzero(rows)[0]
     top, bottom = rows[ink[0]:ink[0] + 5].max(), rows[ink[-1] - 5:ink[-1]].max()
-    assert bottom > 240 and 0.5 * 255 < top < 0.75 * 255
+    want_top, want_bottom = tv.cfg.dashboard.memento_alpha
+    assert bottom == pytest.approx(want_bottom * 255, abs=15)
+    assert top == pytest.approx(want_top * 255, abs=0.15 * 255)   # Text beginnt unter dem Rand
 
 
 def test_hint_only_in_standby(tv, surf):
